@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from inference.walk_gate import DEFAULT_MODEL_PATH, WalkGate
 from processing.filters import Biquad, butter_highpass, butter_lowpass
 from processing.step_features import GATE_INPUT_NAMES
-from processing.steps import RUNNING_CADENCE_HZ, BoutCounter, PeakPicker, StepEngine
+from processing.steps import HF_STD_INDEX, RUNNING_CADENCE_HZ, BoutCounter, PeakPicker, StepEngine
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -164,6 +164,37 @@ class EngineTests(unittest.TestCase):
             engine.add_sample(ax, ay, az)
         engine.reset_signal()
         self.assertGreater(engine.steps_algorithm, 0)
+
+    def test_impact_check_blocks_windows_without_footstep_vibration(self):
+        samples, _ = load_excerpt("oxwalk_P01_walking_60s.csv.gz")
+        hf = []
+        probe = StepEngine(gate=FixedGate(1.0))
+        probe.on_window = lambda w, c, x, p: hf.append(x[HF_STD_INDEX])
+        run(probe, samples)
+        off = run(StepEngine(gate=FixedGate(1.0), min_impact_g=0.0), samples)
+        blocked = run(StepEngine(gate=FixedGate(1.0), min_impact_g=max(hf) + 1.0), samples)
+        self.assertEqual(off.steps_ai, probe.steps_ai)
+        self.assertEqual(off.windows_vetoed, 0)
+        self.assertEqual(blocked.steps_ai, 0)
+        self.assertEqual(blocked.windows_vetoed, len(hf))
+        self.assertEqual(blocked.steps_algorithm, off.steps_algorithm)  # chỉ ảnh hưởng đếm AI
+        middle = sorted(hf)[len(hf) // 2]
+        partial = run(StepEngine(gate=FixedGate(1.0), min_impact_g=middle), samples)
+        self.assertEqual(partial.windows_vetoed, sum(1 for v in hf if v < middle))
+        self.assertLess(partial.steps_ai, off.steps_ai)
+
+    def test_rejects_invalid_impact_threshold(self):
+        for value in (-0.01, float("nan")):
+            with self.assertRaises(ValueError):
+                StepEngine(gate=FixedGate(1.0), min_impact_g=value)
+
+    def test_trailing_part_window_continues_a_walking_window(self):
+        samples, _ = load_excerpt("oxwalk_P01_walking_60s.csv.gz")
+        whole = run(StepEngine(gate=FixedGate(1.0)), samples[:3000])   # đúng 6 cửa sổ
+        longer = run(StepEngine(gate=FixedGate(1.0)), samples[:3300])  # thêm 3 s chưa đủ cửa sổ
+        self.assertGreater(longer.steps_ai, whole.steps_ai)
+        closed = run(StepEngine(gate=FixedGate(0.0)), samples[:3300])
+        self.assertEqual(closed.steps_ai, 0)  # cửa sổ trước không phải đi bộ: không tính đoạn cuối
 
     def test_rejects_model_with_other_sample_rate(self):
         gate = FixedGate(1.0)

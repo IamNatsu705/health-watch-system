@@ -290,8 +290,11 @@ sudo journalctl -u health-watch -n 30 --no-pager
 - Có hai bộ đếm: `steps_alg` (thuật toán `peak-bout-v2`) và `steps_ai` (cổng AI
   `walk-gate-rf`). Màn hình và web dùng số AI khi `models/walk_gate.json` nạp được;
   nếu thiếu hoặc hỏng file, Pi ghi cảnh báo và chỉ dùng thuật toán.
-- Kết quả đánh giá trên dữ liệu thật nằm ở [ml/README.md](../ml/README.md). Cần đo lại
-  trên MPU6050 của nhóm bằng `record_imu.py` theo [docs/data-collection.md](../docs/data-collection.md).
+- AI chỉ tính một cửa sổ 5 s là đi bộ khi còn rung bước chân (`hf_std >= STEP_MIN_IMPACT_G`
+  trong `config.py`, 0,05 g cho mạch hiện tại), để không đếm khi đứng vung/khua tay. Ngưỡng
+  này đo trên mạch và cách buộc hiện tại; đổi cảm biến hay vị trí đeo thì đo lại.
+- Kết quả đánh giá trên dữ liệu thật (OxWalk, Clemson và 2 người trong nhóm) nằm ở
+  [ml/README.md](../ml/README.md).
 - Số bước, quãng đường, kcal hôm nay lưu ở `state/daily_steps.json` (mỗi 10 s và khi
   dừng), qua 0 giờ thì đặt lại theo múi giờ của Pi (`setup.sh` đặt `Asia/Ho_Chi_Minh`,
   đổi bằng biến `PI_TIMEZONE`). Pi không có RTC: trước khi NTP đồng bộ, màn hình ghi

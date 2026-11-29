@@ -17,7 +17,10 @@ import math
 from collections import deque
 
 from processing.filters import butter_highpass, butter_lowpass
-from processing.step_features import window_features
+from processing.step_features import FEATURE_NAMES, window_features
+
+# Vị trí hf_std (độ lệch chuẩn thành phần >5 Hz, g) trong vector đặc trưng của cửa sổ.
+HF_STD_INDEX = FEATURE_NAMES.index("hf_std")
 
 
 ALGORITHM_NAME = "peak-bout-v2"
@@ -164,11 +167,18 @@ class _Window:
 
 
 class StepEngine:
-    def __init__(self, sample_rate_hz: float = SAMPLE_RATE_HZ, gate=None):
+    def __init__(self, sample_rate_hz: float = SAMPLE_RATE_HZ, gate=None, min_impact_g: float = 0.0):
+        """``min_impact_g``: cửa sổ chỉ được AI tính là đi bộ khi còn có rung bước chân, tức
+        ``hf_std >= min_impact_g``. Gót chân chạm đất truyền rung >5 Hz lên cổ tay; vung/khua tay
+        tại chỗ thì không. Ngưỡng phụ thuộc thiết bị và cách đeo (hiệu chỉnh trong config.py);
+        0 = tắt, dùng cho dữ liệu thiết bị khác như OxWalk."""
         if gate is not None and abs(gate.sample_rate_hz - sample_rate_hz) > 1e-6:
             raise ValueError("Mô hình được huấn luyện ở tần số lấy mẫu khác")
+        if not (min_impact_g >= 0.0 and math.isfinite(min_impact_g)):
+            raise ValueError("min_impact_g phải là số không âm")
         self.sample_rate_hz = sample_rate_hz
         self.gate = gate
+        self.min_impact_g = float(min_impact_g)
         self.window_len = int(round((gate.window_s if gate else WINDOW_S) * sample_rate_hz))
         self._bandpass_high = butter_highpass(BANDPASS_LOW_HZ, sample_rate_hz)
         self._bandpass_low = butter_lowpass(BANDPASS_HIGH_HZ, sample_rate_hz)
@@ -189,6 +199,7 @@ class StepEngine:
         self.walking_probability = None
         self.cadence_hz = None
         self.windows_evaluated = 0
+        self.windows_vetoed = 0  # AI nói đi bộ nhưng không có rung bước chân
         self.samples_processed = 0
         self.segments = 0
         self._start_segment()
@@ -233,6 +244,7 @@ class StepEngine:
                 self._candidates.extend(self._candidate_picker.flush())
                 while self._closed:
                     self._evaluate(self._closed.popleft())
+                self._count_trailing()
         self.walking = None
         self.walking_probability = None
         self.cadence_hz = None
@@ -298,6 +310,9 @@ class StepEngine:
         x = self.window_input(window, candidates)
         probability = self.gate.predict_proba(x)
         walking = probability >= self.gate.threshold
+        if walking and x[HF_STD_INDEX] < self.min_impact_g:
+            walking = False
+            self.windows_vetoed += 1
         cadence = None
         if len(candidates) >= 2 and candidates[-1] > candidates[0]:
             # Số bước / thời gian trong cửa sổ (xem CADENCE_INTERVALS về lý do không dùng trung vị).
@@ -309,6 +324,24 @@ class StepEngine:
         self.cadence_hz = cadence if walking else None
         self.windows_evaluated += 1
         self.on_window(window, candidates, x, probability)
+
+    def _count_trailing(self) -> None:
+        """Đoạn cuối chưa đủ một cửa sổ khi luồng mẫu dừng (tắt máy, đứt mẫu, hết phiên ghi).
+
+        Không có đủ dữ liệu để AI phân loại, nên chỉ tính tiếp khi cửa sổ đầy đủ ngay trước là đi bộ
+        và đoạn cuối vẫn có rung bước chân; nếu không thì bỏ như trước. Bỏ hẳn đoạn này làm AI thiếu
+        ~4% trên một phiên đi bộ 2 phút dù đang dùng liên tục thì không mất bước nào.
+        """
+        candidates = [i for i in self._candidates if i >= self._window_start]
+        self._candidates.clear()
+        if not self.walking or len(candidates) < 2 or len(self._hf) < 2:
+            return
+        mean = sum(self._hf) / len(self._hf)
+        hf_std = math.sqrt(sum((v - mean) ** 2 for v in self._hf) / len(self._hf))
+        if hf_std < self.min_impact_g:
+            return
+        cadence = (len(candidates) - 1) * self.sample_rate_hz / (candidates[-1] - candidates[0])
+        self._add_steps("ai", len(candidates), cadence)
 
     def on_window(self, window, candidates, x, probability) -> None:
         """Điểm móc cho công cụ huấn luyện/đánh giá (``ml/``); trên Pi không làm gì."""
