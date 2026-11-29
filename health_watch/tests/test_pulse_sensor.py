@@ -155,6 +155,12 @@ class PulseSensorTests(unittest.TestCase):
         self.monitor = SimpleNamespace(bpm=72, finger_present=True, ir_history=[1, 2, 3], added=[], analyzed=0)
         self.monitor.add = lambda red, ir: self.monitor.added.append((red, ir))
         self.monitor.analyze = lambda now: setattr(self.monitor, "analyzed", self.monitor.analyzed + 1)
+        def reset(*, sensor_error=False):
+            self.monitor.bpm = None
+            self.monitor.finger_present = False
+            self.monitor.ir_history.clear()
+            self.monitor.sensor_error = sensor_error
+        self.monitor.reset = reset
         self.sensor = PulseSensor(None, 0x57, self.monitor, csv_log=True,
                                   logger_factory=FakeLogger, sensor_factory=FakeSensor)
 
@@ -178,6 +184,22 @@ class PulseSensorTests(unittest.TestCase):
         self.sensor.poll(5.1)
         self.assertEqual(len(FakeSensor.instances), 2)
         self.assertEqual(len(FakeLogger.opened), 2)  # phiên CSV mới, time_s liên tục trong mỗi phiên
+
+    def test_missing_samples_timeout_resets_monitor(self):
+        self.sensor.poll(0.0)
+        self.sensor.poll(0.49)
+        self.assertIsNotNone(self.sensor.sensor)
+        self.sensor.poll(0.5)
+        self.assertIsNone(self.sensor.sensor)
+        self.assertIsNone(self.monitor.bpm)
+        self.assertTrue(self.monitor.sensor_error)
+
+    def test_h03_registers(self):
+        bus = FakeMaxBus()
+        sensor = MAX30102(bus)
+        self.assertEqual((sensor.SAMPLE_RATE, sensor.SAMPLE_AVERAGING, sensor.SAMPLES_PER_SECOND), (400, 4, 100))
+        self.assertEqual(bus.registers[0x08], 0x40)
+        self.assertEqual(bus.registers[0x0A], 0x2F)
 
     def test_init_errors_are_contained(self):
         def broken(bus, address):

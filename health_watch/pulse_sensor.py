@@ -1,7 +1,6 @@
 """MAX30102 trong vòng lặp chính, cô lập lỗi để cảm biến nhịp tim không làm dừng bộ đếm bước.
 
-Thuật toán BPM (``processing/pulse.py``) và driver (``sensors/max30102.py``) giữ nguyên;
-lớp này chỉ đọc FIFO, đưa mẫu vào PulseMonitor, ghi CSV PPG nếu được bật, và khởi tạo
+Thuật toán BPM nằm trong ``processing/pulse.py``; lớp này đọc FIFO, đưa mẫu vào PulseMonitor, ghi CSV PPG nếu được bật, và khởi tạo
 lại cảm biến khi FIFO tràn/đầy (rollover tắt nên phải reset mới đọc tiếp được) hoặc lỗi I2C.
 """
 
@@ -16,6 +15,7 @@ log = logging.getLogger("health_watch.pulse_sensor")
 
 class PulseSensor:
     RETRY_S = 5.0
+    NO_SAMPLE_TIMEOUT_S = 0.5
 
     def __init__(self, bus, address: int, monitor, csv_log: bool = False, logger_factory=PpgCsvLogger,
                  sensor_factory=MAX30102):
@@ -30,6 +30,7 @@ class PulseSensor:
         self.error = None
         self.failures = 0
         self._next_try = 0.0
+        self._last_sample_at = None
 
     def poll(self, now: float, analyze: bool = True) -> None:
         if self.sensor is None:
@@ -43,6 +44,7 @@ class PulseSensor:
             if self.error:
                 log.info("MAX30102 đã hoạt động lại")
             self.error = None
+            self._last_sample_at = now
             if self.csv_log:
                 self._open_log()
 
@@ -55,6 +57,11 @@ class PulseSensor:
                 self._close_log()
         if poll.status not in OK_STATUSES:
             self._fail(now, f"{poll.status}: {poll.detail}")
+            return
+        if poll.samples:
+            self._last_sample_at = now
+        elif now - self._last_sample_at >= self.NO_SAMPLE_TIMEOUT_S:
+            self._fail(now, "Không có mẫu mới trong 0,5 s")
             return
         for red, ir in poll.samples:
             self.monitor.add(red, ir)
@@ -84,9 +91,8 @@ class PulseSensor:
         # Phiên CSV kết thúc tại chỗ mất mẫu; khởi tạo lại sẽ mở phiên mới (time_s liên tục).
         self._close_log()
         # Không giữ BPM cũ khi cảm biến mất hoặc dữ liệu bị đứt.
-        self.monitor.bpm = None
-        self.monitor.finger_present = False
-        self.monitor.ir_history.clear()
+        self._last_sample_at = None
+        self.monitor.reset(sensor_error=True)
 
     def close(self) -> None:
         self._close_log()

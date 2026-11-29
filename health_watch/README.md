@@ -184,10 +184,13 @@ lên phần cứng bằng:
 Màn hình quay 180° theo cách đặt hiện tại; giao diện nền tối và các thẻ màu
 hiển thị nhịp tim ước tính, bước chân, quãng đường, calo ước tính và trạng
 thái cảnh báo. Terminal còn in gia tốc và IR thô để chẩn đoán cảm biến.
-Khi chưa đặt tay, đồ thị nhịp tim là đường ngang và BPM hiện `--`. Đặt tay
-ổn định trên vùng cảm biến cho tới khi terminal báo `finger=yes` và tích đủ
-ít nhất 125 mẫu (khoảng 5 giây ở 25 mẫu/giây); nếu sóng chưa đều, BPM vẫn
-hiện `--` thay vì đoán một con số.
+Khi chưa đặt tay, thẻ nhịp tim hiện `Chưa tiếp xúc`. Khi trung bình IR của 1 giây
+đạt 100.000 counts, thẻ hiện `Đang đo...` và đếm ngược 18 giây (1.800 mẫu
+IR mới tại FIFO 100 Hz). PulseMonitor chạy một lần trên cửa sổ này, giữ
+BPM~ hợp lệ đến khi mất tiếp xúc hoặc lỗi cảm biến; kết quả không phải nhịp tim
+liên tục. Nếu không tính được BPM, thu lại một cửa sổ 18 giây mới. Khi nhấc tay,
+phát hiện mất tiếp xúc bằng trung bình trượt 1 giây nên không tức thời tuyệt đối.
+Có thể thay đổi thời lượng `PULSE_MEASUREMENT_S` trong `config.py`.
 Khi giữ nút SOS, đèn đỏ và còi bật, đèn xanh tắt; thả nút thì bình thường.
 Khi web/app gửi lệnh cảnh báo từ xa, Pi bật đèn đỏ và còi trong 10 giây
 (tối đa 60 giây theo contract), rồi tự tắt. Gạt công tắc trên web/app về
@@ -294,11 +297,13 @@ sudo journalctl -u health-watch -n 30 --no-pager
 Driver `sensors/max30102.py` giám sát FIFO (32 mẫu): khi FIFO tràn hoặc đầy, lô mẫu đó bị
 bỏ. Tần số được chọn theo chế độ:
 
-- `record_ppg.py` (nghiên cứu, không bật TFT): mặc định của driver là 200 Hz, trung bình 2,
-  tức 100 mẫu/s; FIFO đệm 0,32 s.
-- `main.py` (hệ thống đầy đủ): `MAX30102_SAMPLE_RATE=100`, `MAX30102_SAMPLE_AVERAGING=4` trong
-  `config.py`, tức 25 mẫu/s; FIFO đệm 1,28 s. Ở 100 mẫu/s, FIFO tràn mỗi lần vẽ TFT (đã đo
-  trên Pi ngày 28/11). Log in `tft_ms_max` và `ppg_reinit` để theo dõi.
+- `record_ppg.py` và `main.py`: mặc định H03, 400 Hz, trung bình 4, tức 100 mẫu/s;
+  FIFO đệm tối đa 0,32 s khi rỗng. `record_ppg.py` dùng cấu hình mặc định driver,
+  còn `main.py` truyền thông số từ `config.py`.
+- Bản trước giảm xuống 25 mẫu/s vì TFT từng gây tràn FIFO. Bản này chia ảnh
+  240×280 thành 7 dải 40 dòng, truyền tối đa một dải mỗi vòng lặp; đọc PPG
+  trước/sau khi truyền, giữ SPI 8 MHz. Log `tft_slice_ms_max`, `ppg_reinit`
+  và `pulse_state` để theo dõi. Chưa đo trên Pi nên không bảo đảm không tràn.
 
 - **Chỉ thu PPG** (chế độ nghiên cứu, dừng service trước): `.venv/bin/python record_ppg.py`.
   Phiên dừng ngay khi mất mẫu để `time_s` luôn liên tục. Hai cờ `ENABLE_PULSE_ANALYSIS` và
@@ -311,7 +316,7 @@ bỏ. Tần số được chọn theo chế độ:
 
 - Quãng đường = số bước × chiều dài bước (tự đo, hoặc 0,414 × chiều cao); kcal hoạt
   động theo phương trình ACSM. Cả hai đều là ước tính.
-- `BPM~` là ước tính từ các đỉnh IR, chưa qua đánh giá độ chính xác. Số IR thô
+- `BPM~` là kết quả ước tính từ các đỉnh IR của một lần đo, không phải thiết bị y tế. Số IR thô
   giúp xác nhận MAX30102 đang thu tín hiệu. Chưa tính SpO2 vì cần thuật toán
   và hiệu chuẩn phù hợp; không điền số giả lên màn hình.
 - Phát hiện ngã dựa trên luật ngưỡng (không phải AI): rơi/va chạm, đổi hướng so với

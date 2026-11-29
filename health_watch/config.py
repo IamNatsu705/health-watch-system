@@ -29,15 +29,15 @@ FALL_IMMOBILE_S = 10.0
 # gửi qua topic MQTT `config`, Pi lưu ở state/profile.json. Chưa có hồ sơ thì
 # quãng đường/kcal hiển thị "--" thay vì dùng số mẫu.
 
-# MAX30102 trong hệ thống đầy đủ: 100 Hz, trung bình 4 → 25 cặp RED/IR mỗi giây (thiết kế gốc
-# của PulseMonitor). FIFO 32 mẫu khi đó đệm 1,28 s, đủ cho lúc vẽ TFT chặn vòng lặp. Ở 100 mẫu/s
-# FIFO chỉ đệm 0,32 s và tràn mỗi khi vẽ TFT (đã thấy trên Pi 28/11). Thu PPG nghiên cứu tần số cao:
-# record_ppg.py (dùng thông số mặc định trong sensors/max30102.py, không bật TFT).
-MAX30102_SAMPLE_RATE = 100
+# H03: 400 Hz, trung bình 4 → 100 cặp RED/IR/s; FIFO 32 mẫu = 0,32 s.
+MAX30102_SAMPLE_RATE = 400
 MAX30102_SAMPLE_AVERAGING = 4
 MAX30102_SAMPLES_PER_SECOND = MAX30102_SAMPLE_RATE // MAX30102_SAMPLE_AVERAGING
+PULSE_CONTACT_THRESHOLD = 100_000  # IR counts, không phải ADC range (nA)
+PULSE_MEASUREMENT_S = 18.0
 
-# Vòng lặp chính 40 ms; MPU6050 tự lấy mẫu 100 Hz vào FIFO nên vẽ TFT không làm mất mẫu.
+# TFT gửi từng dải 40 dòng để vòng lặp đọc FIFO giữa các dải, không tăng SPI clock.
+DISPLAY_STRIP_ROWS = 40
 SAMPLE_INTERVAL_S = 0.04
 SCREEN_INTERVAL_S = 1.0
 I2C_READ_ATTEMPTS = 3
