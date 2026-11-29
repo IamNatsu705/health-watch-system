@@ -1,4 +1,9 @@
-"""AWS Lambda API for telemetry, profiles and commands used by Health Watch."""
+"""AWS Lambda API for telemetry, profiles and commands used by Health Watch.
+
+Hồ sơ người đeo (chiều cao/cân nặng → quãng đường, kcal) được lưu đúng như bản local: một tin
+**retained** trên topic ``health/v1/devices/<id>/config`` (contracts/mqtt/config.v1). Pi đã
+subscribe topic này nên nhận lại hồ sơ mỗi lần kết nối; không cần thêm bảng DynamoDB.
+"""
 
 import json
 import math
@@ -135,92 +140,6 @@ def alert_state_view(device_id):
         "pending_active": None,
         "pending_command_id": None,
     }
-
-
-def valid_number(value, minimum, maximum):
-    return (
-        not isinstance(value, bool)
-        and isinstance(value, (int, float, Decimal))
-        and minimum <= value <= maximum
-    )
-
-
-def profile_from_document(device_id, document):
-    """Parse the profile portion of the retained config shared with the Pi."""
-    if not document or document.get("device_id") != device_id:
-        return None
-    raw = document.get("profile")
-    if raw is None or not isinstance(raw, dict):
-        return None
-    height_cm = raw.get("height_cm")
-    weight_kg = raw.get("weight_kg")
-    step_length_m = raw.get("step_length_m")
-    if not valid_number(height_cm, 100, 230):
-        return None
-    if not valid_number(weight_kg, 25, 250):
-        return None
-    if step_length_m is not None and not valid_number(step_length_m, 0.25, 1.3):
-        return None
-    return {
-        "height_cm": height_cm,
-        "weight_kg": weight_kg,
-        "step_length_m": step_length_m,
-        "updated_at": document.get("updated_at"),
-    }
-
-
-def profile_view(device_id):
-    document = retained_document(f"health/v1/devices/{device_id}/config")
-    return profile_from_document(device_id, document)
-
-
-def validate_profile(body):
-    allowed = {"height_cm", "weight_kg", "step_length_m"}
-    if set(body) - allowed:
-        return None, "Unsupported profile field"
-    height_cm = body.get("height_cm")
-    weight_kg = body.get("weight_kg")
-    step_length_m = body.get("step_length_m")
-    if not valid_number(height_cm, 100, 230):
-        return None, "height_cm must be a number from 100 to 230"
-    if not valid_number(weight_kg, 25, 250):
-        return None, "weight_kg must be a number from 25 to 250"
-    if step_length_m is not None and not valid_number(step_length_m, 0.25, 1.3):
-        return None, "step_length_m must be null or a number from 0.25 to 1.3"
-    return {
-        "height_cm": height_cm,
-        "weight_kg": weight_kg,
-        "step_length_m": step_length_m,
-    }, None
-
-
-def publish_profile(device_id, profile):
-    updated_at = utc_iso()
-    document = {
-        "schema_version": 1,
-        "device_id": device_id,
-        "profile": profile,
-        "updated_at": updated_at,
-    }
-    iot_data.publish(
-        topic=f"health/v1/devices/{device_id}/config",
-        qos=1,
-        retain=True,
-        payload=json.dumps(document, separators=(",", ":")).encode("utf-8"),
-    )
-    result = None if profile is None else {**profile, "updated_at": updated_at}
-    return {"profile": result, "delivered_to_broker": True}
-
-
-def put_profile_view(device_id, body):
-    profile, error = validate_profile(body)
-    if error:
-        return 400, {"detail": error}
-    return 200, publish_profile(device_id, profile)
-
-
-def delete_profile_view(device_id):
-    return 200, publish_profile(device_id, None)
 
 
 def telemetry_view(item):
@@ -394,15 +313,15 @@ def profile_view(device_id):
         return None
     if document is None or document.get("device_id") != device_id:
         return None
-    profile = document.get("profile")
-    if not isinstance(profile, dict):
+    raw = document.get("profile")
+    if not isinstance(raw, dict):
         return None
-    return {
-        "height_cm": profile.get("height_cm"),
-        "weight_kg": profile.get("weight_kg"),
-        "step_length_m": profile.get("step_length_m"),
-        "updated_at": document.get("updated_at"),
-    }
+    # Kiểm tra lại cùng giới hạn như khi lưu: tin retained hỏng không được hiện như hồ sơ thật.
+    profile, error = parse_profile(raw)
+    if error:
+        print(f"Ignoring invalid retained profile for {device_id}: {error}")
+        return None
+    return {**profile, "updated_at": document.get("updated_at")}
 
 
 def parse_profile(body):
@@ -677,17 +596,6 @@ def lambda_handler(event, context):
         status_code, data = remote_alert_view(device_id, body)
         return response(status_code, data)
 
-    if method == "PUT" and path.endswith("/profile"):
-        body = request_body(event)
-        if body is None:
-            return response(400, {"detail": "Request body must be a JSON object"})
-        status_code, data = put_profile_view(device_id, body)
-        return response(status_code, data)
-
-    if method == "DELETE" and path.endswith("/profile"):
-        status_code, data = delete_profile_view(device_id)
-        return response(status_code, data)
-
     if method != "GET":
         return response(405, {"detail": "Method not allowed"})
 
@@ -700,10 +608,4 @@ def lambda_handler(event, context):
         return response(200, daily_steps_view(device_id, integer_parameter(event, "days", 7)))
     if path.endswith("/events"):
         return response(200, [])
-<<<<<<< HEAD
-    if path.endswith("/profile"):
-        return response(200, {"profile": profile_view(device_id)})
-
-=======
->>>>>>> 5e443d92530f70c15d82384a87aeb4ce4dd9523d
     return response(404, {"detail": "Route not found"})
