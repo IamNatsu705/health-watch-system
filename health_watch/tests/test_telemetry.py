@@ -107,5 +107,21 @@ class DeviceMessageFactoryTests(unittest.TestCase):
         payload = self.telemetry(factory, logs=[entry])
         self.assertEqual(payload["logs"], [entry])
 
+    def test_short_sos_press_survives_in_following_telemetry(self):
+        factory = DeviceMessageFactory("pi-watch-test")
+        pressed = factory.event("sos_pressed")
+        released = factory.event("sos_released")
+        payload = self.telemetry(factory, recent_events=[pressed, released])
+        self.assertEqual(payload["recent_events"], [pressed, released])
+        self.assertEqual(payload["recent_events"][0]["event_type"], "sos_pressed")
+
+    def test_short_sos_press_survives_in_following_telemetry(self):
+        factory = DeviceMessageFactory("pi-watch-test")
+        pressed = factory.event("sos_pressed")
+        released = factory.event("sos_released")
+        payload = self.telemetry(factory, recent_events=[pressed, released])
+        self.assertEqual(payload["recent_events"], [pressed, released])
+        self.assertEqual(payload["recent_events"][0]["event_type"], "sos_pressed")
+
 if __name__ == "__main__":
     unittest.main()

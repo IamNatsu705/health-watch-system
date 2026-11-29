@@ -232,6 +232,18 @@ def latest_view(device_id):
     }
 
 
+def events_view(device_id, limit):
+    """Read recent Pi events embedded in the newest telemetry item."""
+    item = latest_item(device_id)
+    events = item.get("recent_events") if item else None
+    if not isinstance(events, list):
+        return []
+    valid = [entry for entry in events if isinstance(entry, dict)
+             and entry.get("device_id") == device_id and entry.get("event_id")
+             and entry.get("event_type") and entry.get("occurred_at")]
+    return list(reversed(valid))[:max(1, min(limit, 8))]
+
+
 def remote_alert_view(device_id, body):
     item = latest_item(device_id)
     if item is None:
@@ -607,5 +619,5 @@ def lambda_handler(event, context):
     if path.endswith("/steps/daily"):
         return response(200, daily_steps_view(device_id, integer_parameter(event, "days", 7)))
     if path.endswith("/events"):
-        return response(200, [])
+        return response(200, events_view(device_id, integer_parameter(event, "limit", 8)))
     return response(404, {"detail": "Route not found"})

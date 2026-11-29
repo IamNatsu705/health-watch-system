@@ -175,7 +175,16 @@ def main() -> None:
                         if cloud_log_handler is not None and publisher and publisher.connected
                         else []
                     ),
+                    recent_events=list(recent_events),
                 )
+
+            recent_events = []
+
+            def report_event(event_type: str) -> None:
+                event = messages.event(event_type)
+                recent_events.append(event)
+                del recent_events[:-8]
+                publisher.publish_event(event)
 
             last_screen = float("-inf")
             last_pulse_state = None
@@ -305,15 +314,16 @@ def main() -> None:
                         )
                         last_reported_output = output_state
                     if just_fell:
-                        publisher.publish_event(messages.event("fall_detected"))
+                        report_event("fall_detected")
                     if fall_escalated:
-                        publisher.publish_event(messages.event("fall_alarm"))
+                        report_event("fall_alarm")
                     if fall_response:
-                        publisher.publish_event(messages.event(fall_response))
+                        report_event(fall_response)
                     if sos_pressed != last_sos:
                         event_type = "sos_pressed" if sos_pressed else "sos_released"
-                        publisher.publish_event(messages.event(event_type))
-                    if started - last_publish >= MQTT_PUBLISH_INTERVAL_S:
+                        report_event(event_type)
+                    if (just_fell or fall_escalated or fall_response or sos_pressed != last_sos
+                            or started - last_publish >= MQTT_PUBLISH_INTERVAL_S):
                         publisher.publish_telemetry(telemetry())
                         last_publish = started
                     final_telemetry = telemetry

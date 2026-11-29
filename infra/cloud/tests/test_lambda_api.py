@@ -179,6 +179,15 @@ class TelemetryViewTests(unittest.TestCase):
         })
         self.assertEqual(view["logs"], logs)
 
+    def test_recent_sos_events_are_returned_after_button_release(self):
+        api, _ = load_lambda()
+        pressed = {"event_id": "press", "device_id": "pi-watch-001", "event_type": "sos_pressed", "occurred_at": "2026-11-29T00:00:00Z"}
+        released = {"event_id": "release", "device_id": "pi-watch-001", "event_type": "sos_released", "occurred_at": "2026-11-29T00:00:01Z"}
+        api.latest_item = lambda device_id: {"recent_events": [pressed, released]}
+        result = api.lambda_handler(api_event("GET", "/api/v1/devices/pi-watch-001/events"), None)
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual([event["event_type"] for event in json.loads(result["body"])], ["sos_released", "sos_pressed"])
+
 
 if __name__ == "__main__":
     unittest.main()
