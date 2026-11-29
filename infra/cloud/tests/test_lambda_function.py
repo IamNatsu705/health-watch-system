@@ -147,7 +147,7 @@ class ProfileTests(unittest.TestCase):
                      {"height_cm": 20, "weight_kg": 60}, {"height_cm": 170, "weight_kg": 60, "step_length_m": 3},
                      {"height_cm": 170, "weight_kg": 60, "extra": 1}):
             status, _ = call(self.module, "PUT", PROFILE_PATH, body=body)
-            self.assertEqual(status, 422, body)
+            self.assertEqual(status, 400, body)
         self.assertEqual(self.iot.published, [])
 
     def test_missing_iot_permissions_fail_save_but_not_dashboard(self):
