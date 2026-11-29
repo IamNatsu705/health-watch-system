@@ -7,9 +7,18 @@ Công thức (đều là ước tính, ghi rõ trên giao diện):
 * Chiều dài bước: giá trị người dùng tự đo (đi 20 bước, đo quãng đường, chia 20)
   nếu có; nếu không thì 0,414 × chiều cao, quy tắc kinh nghiệm phổ biến
   (0,413 nữ / 0,415 nam).
-* Năng lượng hoạt động (không gồm chuyển hóa nghỉ) theo phương trình ACSM:
-  đi bộ tốn 0,1 mL O2/kg/m, chạy 0,2 mL O2/kg/m, 1 L O2 ≈ 5 kcal
-  → 0,5 kcal/kg/km khi đi, 1,0 kcal/kg/km khi chạy (nhịp >= 150 bước/phút).
+* Năng lượng vận động (không gồm chuyển hóa nghỉ 3,5 mL O2/kg/phút = 1 MET) theo phương trình
+  ACSM trên mặt phẳng: đi bộ tốn 0,1 mL O2/kg/m, chạy 0,2 mL O2/kg/m, 1 L O2 ≈ 5 kcal
+  → 0,5 kcal/kg/km khi đi, 1,0 kcal/kg/km khi chạy. Bước được tính là chạy khi nhịp (số bước /
+  thời gian của vài bước gần nhất) >= 140 bước/phút, xem ``processing/steps.py``.
+
+Giới hạn (ghi để không hiểu nhầm độ chính xác):
+* Phương trình đi bộ của ACSM dành cho khoảng 50–100 m/phút trên mặt phẳng. Lên dốc/cầu thang tốn
+  hơn nhiều nhưng thiết bị không đo được độ cao, nên bị tính như đi bằng.
+* Chạy dùng cùng chiều dài bước với đi (chưa có công thức chiều dài bước chạy theo chiều cao được
+  kiểm chứng), nên quãng đường và kcal khi chạy thường thấp hơn thực tế.
+* Ngoài trời, đi bộ thực tế tốn hơn đi trên máy chạy bộ trong phòng thí nghiệm (nơi phương trình
+  được xây dựng), nên kcal là ước tính thấp; không phải số đo y tế.
 """
 
 import math

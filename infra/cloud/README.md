@@ -92,3 +92,27 @@ mới, không sửa âm thầm payload đang dùng.
 - Backup khôi phục được, migration rollback có kế hoạch.
 - Command có audit, ACK/timeout rõ ràng và không bật lặp.
 - Có cảnh báo khi Pi, ingest, API hoặc DB bất thường.
+
+## 7. Bản AWS đang chạy: hồ sơ người đeo (quãng đường, kcal)
+
+`lambda_function.py` lưu hồ sơ người đeo như bản local: một tin **retained** trên topic
+`health/v1/devices/<id>/config` (contract `config.v1`). Pi đã subscribe topic này, nhận hồ sơ
+mỗi lần kết nối và tự tính quãng đường/kcal. Không cần bảng DynamoDB mới. Khi chưa có hồ sơ,
+`/steps/daily` trả `distance_m`/`calories_kcal` = `null` (web hiện `--`), không phải `0`.
+
+Sau khi cập nhật code Lambda, người quản lý AWS cần:
+
+1. **API Gateway**: thêm route `PUT` và `DELETE` `/api/v1/devices/{device_id}/profile` trỏ
+   vào Lambda; CORS cho phép method `PUT`, `DELETE` và header `Content-Type`.
+2. **IAM role của Lambda**: `iot:Publish`, `iot:RetainPublish`, `iot:GetRetainedMessage`
+   trên `arn:aws:iot:<region>:<account>:topic/health/v1/devices/*/config`.
+3. **IoT policy của Pi**: `iot:Subscribe` trên
+   `topicfilter/health/v1/devices/<device_id>/config` và `iot:Receive` trên
+   `topic/health/v1/devices/<device_id>/config`.
+
+Kiểm tra: nhập chiều cao/cân nặng trên web → log Pi không còn `Bỏ cấu hình`/lỗi, màn hình
+TFT hiện km/kcal thay cho `--` sau vài bước. Thiếu quyền ở bước 2 thì web báo lỗi rõ khi
+lưu, còn dashboard vẫn chạy (đọc hồ sơ lỗi chỉ được ghi log CloudWatch).
+
+Test (không gọi AWS thật): `python -m pytest infra/cloud/tests`.
+

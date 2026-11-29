@@ -209,6 +209,12 @@ def main() -> None:
                             log.info("Bỏ cấu hình hồ sơ cũ hơn bản đang dùng (%s)", update["updated_at"])
                             continue
                         tracker.profile = update["profile"]
+                        if tracker.profile is None:
+                            log.info("Đã xóa hồ sơ người đeo: ngừng ước tính quãng đường/kcal")
+                        else:
+                            log.info("Áp dụng hồ sơ người đeo: %.0f cm, %.1f kg, bước %.2f m (%s)",
+                                     tracker.profile.height_cm, tracker.profile.weight_kg,
+                                     tracker.profile.effective_step_length_m, tracker.profile.step_length_method)
                         try:
                             profile_store.save(tracker.profile, update["updated_at"])
                         except OSError as exc:

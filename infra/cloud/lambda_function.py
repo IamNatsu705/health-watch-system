@@ -1,6 +1,12 @@
-"""Read-only AWS Lambda API for telemetry stored by the AWS IoT DynamoDBv2 rule."""
+"""AWS Lambda API for telemetry stored by the AWS IoT DynamoDBv2 rule.
+
+Hồ sơ người đeo (chiều cao/cân nặng → quãng đường, kcal) được lưu đúng như bản local: một tin
+**retained** trên topic ``health/v1/devices/<id>/config`` (contracts/mqtt/config.v1). Pi đã
+subscribe topic này nên nhận lại hồ sơ mỗi lần kết nối; không cần thêm bảng DynamoDB.
+"""
 
 import json
+import math
 import os
 import base64
 from datetime import datetime, time, timedelta, timezone
@@ -91,8 +97,8 @@ def empty_alert_state():
     }
 
 
-def alert_state_view(device_id):
-    topic = f"health/v1/devices/{device_id}/alert-state"
+def retained_document(topic):
+    """JSON của tin retained trên ``topic``; None nếu chưa có hoặc không đọc được nội dung."""
     try:
         result = iot_data.get_retained_message(topic=topic)
     except ClientError as exc:
@@ -100,7 +106,7 @@ def alert_state_view(device_id):
             "ResourceNotFoundException",
             "ResourceNotFound",
         }:
-            return empty_alert_state()
+            return None
         raise
 
     payload = result.get("payload", b"")
@@ -115,9 +121,13 @@ def alert_state_view(device_id):
     try:
         document = json.loads(bytes(payload).decode("utf-8"))
     except (TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError):
-        return empty_alert_state()
+        return None
+    return document if isinstance(document, dict) else None
 
-    if document.get("device_id") != device_id:
+
+def alert_state_view(device_id):
+    document = retained_document(f"health/v1/devices/{device_id}/alert-state")
+    if document is None or document.get("device_id") != device_id:
         return empty_alert_state()
     return {
         "known": True,
@@ -276,6 +286,100 @@ def remote_alert_view(device_id, body):
     }
 
 
+# Giới hạn giống contracts/mqtt/config.v1.schema.json, backend ProfileInput và health_watch/user_profile.py.
+PROFILE_LIMITS = {
+    "height_cm": (100.0, 230.0),
+    "weight_kg": (25.0, 250.0),
+    "step_length_m": (0.25, 1.3),
+}
+
+
+def config_topic(device_id):
+    return f"health/v1/devices/{device_id}/config"
+
+
+def profile_view(device_id):
+    """Hồ sơ đang áp dụng = tin retained trên topic config (Pi đọc cùng tin này)."""
+    try:
+        document = retained_document(config_topic(device_id))
+    except ClientError as exc:
+        # Thiếu quyền iot:GetRetainedMessage: ghi log (CloudWatch) nhưng không làm hỏng dashboard.
+        print(f"Could not read retained profile for {device_id}: {exc}")
+        return None
+    if document is None or document.get("device_id") != device_id:
+        return None
+    profile = document.get("profile")
+    if not isinstance(profile, dict):
+        return None
+    return {
+        "height_cm": profile.get("height_cm"),
+        "weight_kg": profile.get("weight_kg"),
+        "step_length_m": profile.get("step_length_m"),
+        "updated_at": document.get("updated_at"),
+    }
+
+
+def parse_profile(body):
+    unknown = set(body) - set(PROFILE_LIMITS)
+    if unknown:
+        return None, f"Trường không hợp lệ: {', '.join(sorted(unknown))}"
+    profile = {}
+    for name, (low, high) in PROFILE_LIMITS.items():
+        value = body.get(name)
+        if value is None and name == "step_length_m":
+            profile[name] = None  # không tự đo: Pi dùng 0,414 × chiều cao
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            return None, f"{name} phải là số"
+        if not low <= value <= high:
+            return None, f"{name} phải trong khoảng {low:g}–{high:g}"
+        profile[name] = float(value)
+    return profile, None
+
+
+def publish_config(device_id, profile):
+    document = {
+        "schema_version": 1,
+        "device_id": device_id,
+        "profile": profile,
+        "updated_at": utc_iso(),
+    }
+    iot_data.publish(
+        topic=config_topic(device_id),
+        qos=1,
+        retain=True,
+        payload=json.dumps(document, separators=(",", ":")).encode("utf-8"),
+    )
+    return document
+
+
+PROFILE_PUBLISH_ERROR = (
+    "Không gửi được hồ sơ qua AWS IoT; kiểm tra quyền iot:Publish và iot:RetainPublish của Lambda "
+    "trên topic health/v1/devices/*/config"
+)
+
+
+def save_profile_view(device_id, body):
+    profile, error = parse_profile(body)
+    if error:
+        return 422, {"detail": error}
+    try:
+        document = publish_config(device_id, profile)
+    except ClientError as exc:
+        print(f"Could not publish profile for {device_id}: {exc}")
+        return 503, {"detail": PROFILE_PUBLISH_ERROR}
+    return 200, {"profile": {**profile, "updated_at": document["updated_at"]}, "delivered_to_broker": True}
+
+
+def clear_profile_view(device_id):
+    try:
+        publish_config(device_id, None)  # profile = null: Pi ngừng ước tính quãng đường/kcal
+    except ClientError as exc:
+        print(f"Could not clear profile for {device_id}: {exc}")
+        return 503, {"detail": PROFILE_PUBLISH_ERROR}
+    return 200, {"profile": None, "delivered_to_broker": True}
+
+
 def history_view(device_id, limit):
     result = table.query(
         KeyConditionExpression=Key("device_id").eq(device_id),
@@ -317,8 +421,9 @@ def daily_steps_view(device_id, days):
             "source": None,
             "steps_ai": 0,
             "steps_algorithm": 0,
-            "distance_m": 0.0,
-            "calories_kcal": 0.0,
+            # None = không có số liệu (chưa có hồ sơ người đeo), web hiện "--"; không ghi 0 như đã đo.
+            "distance_m": None,
+            "calories_kcal": None,
             "sessions": 0,
             "_sources": set(),
             "_sessions": set(),
@@ -326,7 +431,9 @@ def daily_steps_view(device_id, days):
 
     previous = {}
     for item in items:
-        metrics = item.get("metrics") or {}
+        metrics = item.get("metrics")
+        if not isinstance(metrics, dict):
+            continue  # không phải telemetry (ví dụ status): không tính vào nguồn bước của ngày
         boot_id = str(item.get("boot_id") or "unknown")
         sample_day = datetime.fromtimestamp(epoch_ms(item.get("timestamp")) / 1000, zone).date().isoformat()
         values = {
@@ -359,8 +466,9 @@ def daily_steps_view(device_id, days):
         else:
             row["steps"] += int(deltas["algorithm"] or 0)
             row["_sources"].add("algorithm")
-        row["distance_m"] += float(deltas["distance_m"] or 0)
-        row["calories_kcal"] += float(deltas["calories_kcal"] or 0)
+        for name in ("distance_m", "calories_kcal"):
+            if deltas[name] is not None:
+                row[name] = (row[name] or 0.0) + deltas[name]
 
     output = []
     for row in result.values():
@@ -369,8 +477,9 @@ def daily_steps_view(device_id, days):
         row["source"] = None if not sources else (next(iter(sources)) if len(sources) == 1 else "mixed")
         row["sessions"] = len(sessions)
         row["steps_ai"] = row["steps_ai"] if "ai" in sources else None
-        row["distance_m"] = round(row["distance_m"], 1)
-        row["calories_kcal"] = round(row["calories_kcal"], 1)
+        for name in ("distance_m", "calories_kcal"):
+            if row[name] is not None:
+                row[name] = round(row[name], 1)
         output.append(row)
     return {"timezone": LOCAL_TIMEZONE, "days": output}
 
@@ -461,6 +570,20 @@ def lambda_handler(event, context):
     if not device_id or device_id not in DEVICE_IDS:
         return response(404, {"detail": "Device not found"})
 
+    if path.endswith("/profile"):
+        if method == "GET":
+            return response(200, {"profile": profile_view(device_id)})
+        if method == "PUT":
+            body = request_body(event)
+            if body is None:
+                return response(400, {"detail": "Request body must be a JSON object"})
+            status_code, data = save_profile_view(device_id, body)
+            return response(status_code, data)
+        if method == "DELETE":
+            status_code, data = clear_profile_view(device_id)
+            return response(status_code, data)
+        return response(405, {"detail": "Method not allowed"})
+
     if method == "POST" and path.endswith("/commands/remote-alert"):
         body = request_body(event)
         if body is None:
@@ -480,7 +603,4 @@ def lambda_handler(event, context):
         return response(200, daily_steps_view(device_id, integer_parameter(event, "days", 7)))
     if path.endswith("/events"):
         return response(200, [])
-    if path.endswith("/profile"):
-        return response(200, {"profile": None})
-
     return response(404, {"detail": "Route not found"})

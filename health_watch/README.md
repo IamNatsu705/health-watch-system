@@ -314,8 +314,14 @@ bỏ. Tần số được chọn theo chế độ:
 
 ## Giới hạn cần biết
 
-- Quãng đường = số bước × chiều dài bước (tự đo, hoặc 0,414 × chiều cao); kcal hoạt
-  động theo phương trình ACSM. Cả hai đều là ước tính.
+- Quãng đường = số bước × chiều dài bước (tự đo, hoặc 0,414 × chiều cao); kcal vận
+  động (không gồm chuyển hóa nghỉ) theo phương trình ACSM trên mặt phẳng: đi 0,5, chạy
+  1,0 kcal/kg/km. Bước tính là chạy khi nhịp (số bước / thời gian của vài bước gần nhất)
+  ≥ 140 bước/phút, theo ngưỡng chuyển đi→chạy 135–140 bước/phút ở người lớn. Trên 39 người
+  OxWalk (chỉ đi bộ), 0,2% bước của AI và 1,1% bước của thuật toán bị tính nhầm là chạy
+  (kcal cao hơn tương ứng). Cầu thang/dốc được tính
+  như đi bằng, chạy dùng cùng chiều dài bước với đi (quãng đường/kcal khi chạy thấp hơn
+  thực tế). Cả hai đều là ước tính, không phải số đo y tế.
 - `BPM~` là kết quả ước tính từ các đỉnh IR của một lần đo, không phải thiết bị y tế. Số IR thô
   giúp xác nhận MAX30102 đang thu tín hiệu. Chưa tính SpO2 vì cần thuật toán
   và hiệu chuẩn phù hợp; không điền số giả lên màn hình.
