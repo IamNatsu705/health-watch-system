@@ -1,7 +1,65 @@
 """Cấu hình phần cứng và MQTT cho Raspberry Pi 4 của nhóm."""
 
 import os
+import re
 import socket
+import sys
+from pathlib import Path
+
+ENV_FILE = Path(__file__).resolve().parent / ".env"
+_ENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def parse_env_line(line: str) -> tuple[str, str] | None:
+    """Một dòng ``KEY=value`` của .env, đọc giống ``source`` của bash với file đơn giản.
+
+    Bỏ dòng trống, dòng ``#``, tiền tố ``export``; bỏ cặp nháy bao ngoài; với giá trị không
+    nháy, ``#`` đứng sau khoảng trắng là chú thích. Không mở rộng ``$VAR``. Trả ``None`` nếu
+    dòng không có biến, ``ValueError`` nếu dòng sai cú pháp.
+    """
+    line = line.strip()
+    if not line or line.startswith("#"):
+        return None
+    if line.startswith("export "):
+        line = line[len("export "):].lstrip()
+    key, sep, value = line.partition("=")
+    if not sep or not _ENV_KEY.fullmatch(key):
+        raise ValueError("cần dạng KEY=value, không có khoảng trắng quanh dấu =")
+    value = value.strip()
+    if value[:1] in ("'", '"'):
+        end = value.find(value[0], 1)
+        if end < 0:
+            raise ValueError("thiếu dấu nháy đóng")
+        return key, value[1:end]
+    return key, re.split(r"\s#", value, maxsplit=1)[0].rstrip()
+
+
+def load_env_file(path: Path = ENV_FILE, environ=os.environ) -> list[str]:
+    """Nạp .env vào ``environ`` nếu file có; trả danh sách biến đã nạp.
+
+    Biến đã có trong môi trường được giữ nguyên, nên giá trị từ ``run.sh``, systemd
+    ``EnvironmentFile`` hay ``KEY=... python ...`` luôn thắng. Nhờ vậy chạy thẳng
+    ``python main.py`` cũng dùng đúng cấu hình MQTT/AWS như ``./run.sh``.
+    """
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return []
+    loaded = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        try:
+            entry = parse_env_line(line)
+        except ValueError as error:
+            # Không in nội dung dòng: có thể chứa mật khẩu.
+            print(f"Bỏ qua dòng {number} của {path}: {error}", file=sys.stderr)
+            continue
+        if entry is not None and entry[0] not in environ:
+            environ[entry[0]] = entry[1]
+            loaded.append(entry[0])
+    return loaded
+
+
+ENV_FILE_LOADED = load_env_file()
 
 I2C_BUS = 1
 MPU6050_ADDRESS = 0x68
@@ -42,8 +100,8 @@ SAMPLE_INTERVAL_S = 0.04
 SCREEN_INTERVAL_S = 1.0
 I2C_READ_ATTEMPTS = 3
 
-# MQTT lấy từ biến môi trường để không ghi mật khẩu vào mã nguồn. Mặc định
-# tắt để chương trình phần cứng cũ vẫn chạy an toàn trước khi cấu hình broker.
+# MQTT lấy từ biến môi trường (đã nạp .env ở trên) để không ghi mật khẩu vào mã nguồn.
+# Mặc định tắt để chương trình phần cứng cũ vẫn chạy an toàn trước khi cấu hình broker.
 MQTT_ENABLED = os.environ.get("MQTT_ENABLED", "0").strip().lower() in {"1", "true", "yes", "on"}
 MQTT_HOST = os.environ.get("MQTT_HOST", "").strip()
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))

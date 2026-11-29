@@ -11,6 +11,8 @@ from smbus2 import SMBus
 from alerts import AlertOutputs
 from clock import clock_synced
 from config import (
+    ENV_FILE,
+    ENV_FILE_LOADED,
     FALL_CANCEL_WINDOW_S,
     FALL_IMMOBILE_S,
     I2C_BUS,
@@ -69,6 +71,9 @@ def sleep_sensor(bus, address, register, mask, name):
 
 
 def main() -> None:
+    if ENV_FILE_LOADED:
+        # Chạy thẳng python main.py: cấu hình lấy từ .env (run.sh/systemd đã nạp sẵn thì danh sách rỗng).
+        log.info("Đã nạp %d biến cấu hình từ %s", len(ENV_FILE_LOADED), ENV_FILE)
     alerts = AlertOutputs()
     publisher = None
     messages = None
@@ -105,7 +110,7 @@ def main() -> None:
             )
             publisher.start()
         else:
-            print("MQTT dang tat. Dat MQTT_ENABLED=1 sau khi cau hinh broker.")
+            print("MQTT dang tat. Dat MQTT_ENABLED=1 trong .env sau khi cau hinh broker.")
 
         screen = Screen()
         screen.status("KHOI DONG CAM BIEN", "Kiem tra I2C...")

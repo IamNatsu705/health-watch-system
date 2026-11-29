@@ -26,7 +26,7 @@ cảnh báo từ web/app và trả trạng thái phần cứng thật qua MQTT.
 | `check_*.py` | Kiểm tra I2C, GPIO/cảnh báo và MQTT |
 | `tests/` | Unit test không cần phần cứng thật |
 | `deploy/pi/` | Script setup và cài systemd |
-| `run.sh` | Nạp `.env` rồi chạy chương trình |
+| `run.sh` | Kiểm tra `.env`/`.venv`, nạp `.env` rồi chạy chương trình |
 
 ## Mạch đang dùng
 
@@ -139,15 +139,20 @@ MQTT_USERNAME=pi-watch-001
 MQTT_PASSWORD=mat_khau_rieng
 ```
 
-Nạp biến môi trường rồi chạy trong cùng terminal:
+Kiểm tra kết nối rồi chạy:
 
 ```bash
-set -a
-. ./.env
-set +a
 .venv/bin/python check_mqtt.py
 ./run.sh
 ```
+
+`config.py` tự đọc `.env` cạnh nó, nên chạy thẳng `.venv/bin/python main.py` hay
+các script `check_*.py` cũng dùng đúng cấu hình như `./run.sh`; không cần
+`source .env` trước. Biến đã đặt sẵn trong môi trường (bởi `run.sh`, systemd hoặc
+`MQTT_ENABLED=0 .venv/bin/python main.py`) được giữ nguyên, không bị `.env` đè. Mỗi
+biến một dòng `KEY=value`, không có khoảng trắng quanh `=`; giá trị có khoảng trắng
+hoặc `#` thì đặt trong nháy, và không viết chú thích cùng dòng với giá trị vì systemd
+không bỏ phần chú thích đó.
 
 `check_mqtt.py` chỉ xác thực với broker, không gửi số đo giả. Khi `run.sh`
 đúng, terminal Pi báo `MQTT đã kết nối và gửi trạng thái online`. Trên máy
