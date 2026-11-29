@@ -60,6 +60,7 @@ pnpm-debug.log*
 **/build/
 **/out/
 *.apk
+!/release/HealthWatch-android-debug.apk
 *.aab
 *.aar
 *.ap_

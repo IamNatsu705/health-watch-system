@@ -185,7 +185,8 @@ Mở <http://localhost:5173>. Danh sách thiết bị chỉ gồm các Pi đã �
   từ X phút trước". Khi API lỗi, số liệu bị xóa khỏi màn hình thay vì đứng yên.
 - **Công tắc cảnh báo:** ON/OFF do Pi xác nhận; bị khóa khi thiết bị offline.
 
-APK debug nằm ở `web/android/app/build/outputs/apk/debug/app-debug.apk`. Cài bằng
+APK debug để duyệt nằm ở `release/HealthWatch-android-debug.apk`, cạnh gói web
+`release/HealthWatch-web.zip`. Cài bằng
 `adb install -r`, rồi nhập địa chỉ API theo IP máy tính, ví dụ `http://172.20.10.11:8000`.
 Chi tiết ở [web/README.md](web/README.md).
 

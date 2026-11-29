@@ -4,9 +4,11 @@ Thư mục này chứa một giao diện Vue 3 dùng chung cho:
 
 - dashboard web chạy bằng Vite tại `http://localhost:5173`;
 - ứng dụng Android được đóng gói bằng Capacitor 8;
-- màn hình theo dõi thiết bị, số đo, lịch sử, sự kiện và điều khiển cảnh báo từ xa.
+- màn hình tổng quan, hoạt động, cảnh báo, nhật ký, hồ sơ và điều khiển cảnh báo từ xa.
 
-Giao diện chỉ gọi FastAPI. Nó không kết nối trực tiếp tới MQTT hoặc PostgreSQL.
+Bản giao diện mới dùng chung cho web và APK, có thanh điều hướng dưới cùng trên điện thoại. Thử bản web local tại `http://127.0.0.1:4173/` sau khi chạy `npm.cmd run build` và `npm.cmd run preview -- --host 127.0.0.1 --port 4173`. Bản này chưa được đưa lên Amplify.
+
+Giao diện gọi API HTTP đã cấu hình (FastAPI local hoặc API Gateway/Lambda). Nó không kết nối trực tiếp tới MQTT hay cơ sở dữ liệu.
 
 ## 1. Cấu trúc
 
@@ -43,7 +45,7 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-Proxy mặc định chuyển `/api` tới `http://localhost:8000`, vì vậy backend phải đang chạy. Muốn thử trên điện thoại cùng LAN, mở:
+Khi không đặt `VITE_API_BASE_URL`, proxy mặc định chuyển `/api` tới `http://localhost:8000`, vì vậy backend phải đang chạy. File `.env.production` của bản build hiện trỏ tới API Gateway đã có. Muốn thử trên điện thoại cùng LAN, mở:
 
 ```text
 http://<IP-LAN-của-máy-tính>:5173
@@ -62,8 +64,7 @@ Ví dụ trong mạng đã dùng khi triển khai: `http://172.20.10.11:5173`. K
 4. **Quãng đường/kcal**: nhập chiều cao, cân nặng thật (và có thể nhập chiều dài bước tự
    đo) ở mục **Hồ sơ người đeo**. Chưa có hồ sơ thì hiển thị `--`.
 5. `--` nghĩa là chưa có phép đo/ước tính hợp lệ, không phải 0.
-6. Dữ liệu làm mới khoảng 3 giây. Khi Pi ngừng gửi, các thẻ mờ đi kèm dòng "không gửi
-   dữ liệu mới từ …". Khi API lỗi, số liệu bị xóa khỏi màn hình thay vì đứng yên ở số cũ.
+6. Dữ liệu làm mới khoảng 4 giây. Khi Pi ngừng gửi, nhịp tim trực tiếp hiện `--`, còn tổng hoạt động hôm nay được giữ với nhãn thiết bị offline. Khi API lỗi, giao diện báo mất kết nối và ghi rõ số liệu đang hiển thị là lần gần nhất.
 7. Lỗi cảm biến chuyển động (MPU6050) hiện thành cảnh báo đỏ; khi đó bước chân không
    được đếm.
 8. Mục **"Có AI và không AI"** (bấm "Ẩn so sánh" để ẩn; trình duyệt nhớ lựa chọn): số bước
@@ -105,7 +106,7 @@ Lệnh này build Vue, đồng bộ tài nguyên sang Capacitor và build APK t�
 web/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Repo cũng có thể chứa bản sao tiện cài ở thư mục gốc: `HealthWatch-debug.apk`. Khi giao diện thay đổi, phải build lại; không mặc định coi bản APK cũ là mới nhất.
+Bản để duyệt nằm ở `release/HealthWatch-android-debug.apk`, cùng thư mục với `release/HealthWatch-web.zip`. Sau khi sửa giao diện, build lại và chép APK mới vào `release/`. Đây là APK debug để thử nghiệm, chưa phải gói phát hành qua Play Store.
 
 Chỉ đồng bộ mã web sang dự án Android mà chưa build APK:
 
@@ -118,7 +119,7 @@ npm.cmd run android:sync
 Cài qua ADB khi đã bật USB debugging:
 
 ```powershell
-adb install -r .\android\app\build\outputs\apk\debug\app-debug.apk
+adb install -r ..\release\HealthWatch-android-debug.apk
 ```
 
 Điện thoại và máy chạy backend phải ở cùng mạng. Trong app, nhập API theo dạng:
@@ -128,6 +129,10 @@ http://<IP-LAN-của-máy-tính>:8000
 ```
 
 Sau đó nhấn **Lưu và kết nối**. Không nhập `localhost`, vì trên điện thoại địa chỉ đó trỏ về chính điện thoại. Windows Firewall phải cho phép TCP 8000 trên mạng Private.
+
+APK hiện đóng gói địa chỉ API cloud đã cấu hình trong `.env.production`. Nếu muốn đổi nguồn dữ liệu, vào **Hồ sơ → Địa chỉ API**. Với API cloud hiện tại, mục lịch sử ngã/SOS chưa có dữ liệu vì endpoint `/events` vẫn trả danh sách rỗng.
+
+Trong **Cảnh báo**, app Android có thể xin quyền thông báo và hiện thông báo native ưu tiên cao khi app đang mở, Pi online và API trả về trạng thái ngã. Cảnh báo khi app chạy nền hoặc đã đóng cần thêm dịch vụ push phía server (ví dụ FCM) và lưu sự kiện ngã trên cloud; bản local này chưa cung cấp hai phần đó.
 
 ## 7. Kiểm tra sau khi sửa giao diện
 
@@ -173,9 +178,7 @@ Set-Location ..
 python scripts/package_amplify.py
 ```
 
-Upload `web/health-watch-web-amplify-v6.zip` lên nhánh Amplify đang phục vụ trang.
+File tạo ra là `release/HealthWatch-web.zip`. Chỉ upload lên Amplify sau khi bạn duyệt bản local.
 ZIP phải có `index.html` và thư mục `assets/` ngay ở gốc, với tên entry
-`assets/index-....js` và `assets/index-....css` dùng dấu `/`. Trên Windows,
-không tạo ZIP bằng cách truyền đường dẫn có dấu `\` vào ZIP entry; các bản
-`health-watch-web-amplify.zip` và `health-watch-web-amplify-v5.zip` bị lỗi này.
+`assets/index-....js` và `assets/index-....css` dùng dấu `/`.
 Sau deploy, kiểm tra cả `/` và hai URL `/assets/...` trong `index.html` đều trả 200.

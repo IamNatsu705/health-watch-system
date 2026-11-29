@@ -11,7 +11,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, default=root / "web" / "dist")
     parser.add_argument(
-        "--output", type=Path, default=root / "web" / "health-watch-web-amplify-v6.zip"
+        "--output", type=Path, default=root / "release" / "HealthWatch-web.zip"
     )
     args = parser.parse_args()
 

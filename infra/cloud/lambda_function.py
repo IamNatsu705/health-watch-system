@@ -448,7 +448,7 @@ PROFILE_PUBLISH_ERROR = (
 def save_profile_view(device_id, body):
     profile, error = parse_profile(body)
     if error:
-        return 422, {"detail": error}
+        return 400, {"detail": error}
     try:
         document = publish_config(device_id, profile)
     except ClientError as exc:
@@ -700,10 +700,4 @@ def lambda_handler(event, context):
         return response(200, daily_steps_view(device_id, integer_parameter(event, "days", 7)))
     if path.endswith("/events"):
         return response(200, [])
-<<<<<<< HEAD
-    if path.endswith("/profile"):
-        return response(200, {"profile": profile_view(device_id)})
-
-=======
->>>>>>> 5e443d92530f70c15d82384a87aeb4ce4dd9523d
     return response(404, {"detail": "Route not found"})
