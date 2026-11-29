@@ -1,4 +1,7 @@
-"""Unit tests for the standalone Lambda without requiring the AWS SDK locally."""
+"""Lambda API: hồ sơ qua tin retained và log nhúng trong telemetry; boto3 được giả lập.
+
+Chạy cùng các test Lambda khác: python -m pytest infra/cloud/tests
+"""
 
 import importlib.util
 import json
@@ -66,7 +69,7 @@ def load_lambda():
         "botocore.exceptions": exceptions,
     })
     try:
-        path = Path(__file__).with_name("lambda_function.py")
+        path = Path(__file__).resolve().parents[1] / "lambda_function.py"
         spec = importlib.util.spec_from_file_location("health_watch_cloud_lambda_test", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -127,6 +130,22 @@ class ProfileApiTests(unittest.TestCase):
         self.assertIsNone(json.loads(self.iot.published[-1]["payload"])["profile"])
         self.assertIsNone(self.call("GET")[1]["profile"])
 
+    def test_corrupt_retained_profile_is_not_shown(self):
+        self.iot.retained["health/v1/devices/pi-watch-001/config"] = json.dumps({
+            "schema_version": 1, "device_id": "pi-watch-001",
+            "profile": {"height_cm": 5, "weight_kg": 60, "step_length_m": None},
+            "updated_at": "2026-11-29T00:00:00.000Z",
+        }).encode()
+        self.assertIsNone(self.call("GET")[1]["profile"])
+
+    def test_publish_failure_is_reported_not_hidden(self):
+        def denied(**kwargs):
+            raise self.api.ClientError("AccessDeniedException")
+        self.iot.publish = denied
+        status, body = self.call("PUT", {"height_cm": 170, "weight_kg": 60})
+        self.assertEqual(status, 503)
+        self.assertIn("iot:Publish", body["detail"])
+
     def test_validation_matches_pi_profile_contract(self):
         invalid = (
             {"height_cm": 99, "weight_kg": 60},
@@ -137,7 +156,7 @@ class ProfileApiTests(unittest.TestCase):
         for payload in invalid:
             with self.subTest(payload=payload):
                 status, body = self.call("PUT", payload)
-                self.assertEqual(status, 400)
+                self.assertEqual(status, 422)  # cùng mã lỗi với backend local (FastAPI)
                 self.assertIn("detail", body)
 
 

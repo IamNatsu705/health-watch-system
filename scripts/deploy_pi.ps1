@@ -35,6 +35,7 @@ $rootNames = @(
     "fall_alarm.py",
     "screen.py",
     "telemetry.py",
+    "cloud_logging.py",
     "mqtt_publisher.py",
     "user_profile.py",
     "step_tracker.py",

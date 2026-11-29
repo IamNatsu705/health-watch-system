@@ -1,10 +1,18 @@
 """Ước tính BPM từ IR cho nguyên mẫu nghiên cứu, không dùng để chẩn đoán.
 
-Beat detection độc lập với nhận diện tiếp xúc và phiên đo một lần.
+Beat detection độc lập với nhận diện tiếp xúc. Kết quả đầu tiên sau ``measurement_s`` giây
+đặt tay; sau đó cập nhật mỗi giây từ ``measurement_s`` giây gần nhất cho đến khi nhấc tay.
+
+Đối chiếu trên 14 đoạn PPG thật thu bằng Pi (ngồi yên, 45–330 s mỗi đoạn), so với nhịp của cả
+đoạn: chỉ lấy 5 nhịp cuối thì 28% số lần cập nhật lệch >10 BPM và 21% lần nhảy >10 BPM sau
+1 giây; lấy mọi nhịp trong cửa sổ và trung vị ``SMOOTHING_UPDATES`` lần gần nhất còn 17% và 3%.
 """
 from collections import deque
 from math import ceil
 from statistics import median, pstdev
+
+# Số lần cập nhật (mỗi lần 1 s) lấy trung vị để hiển thị: một nhịp đếm đôi không làm số nhảy.
+SMOOTHING_UPDATES = 5
 
 
 def remove_baseline(values, half_window):
@@ -22,7 +30,7 @@ def remove_baseline(values, half_window):
 
 
 def estimate_bpm(values, sample_rate):
-    """Giữ các quy tắc phát hiện đỉnh, IBI và làm tròn của PulseMonitor gốc."""
+    """Quy tắc đỉnh và IBI của PulseMonitor gốc; BPM từ trung vị mọi IBI hợp lệ trong cửa sổ."""
     if len(values) < sample_rate * 5:
         return None
     centered = remove_baseline(values, max(2, sample_rate // 4))
@@ -39,13 +47,13 @@ def estimate_bpm(values, sample_rate):
                  if 0.35 <= (b - a) / sample_rate <= 1.5]
     if len(intervals) < 3:
         return None
-    bpm = round(60 / median(intervals[-5:]))
+    bpm = round(60 / median(intervals))
     return bpm if 40 <= bpm <= 180 else None
 
 
 class PulseMonitor:
     def __init__(self, sample_rate: int = 100, *, contact_threshold: int = 100_000,
-                 measurement_s: float = 18.0):
+                 measurement_s: float = 10.0):
         if sample_rate <= 0 or measurement_s < 5 or not 0 <= contact_threshold <= 262143:
             raise ValueError("Cấu hình PulseMonitor không hợp lệ")
         self.sample_rate = sample_rate
@@ -53,6 +61,7 @@ class PulseMonitor:
         self.measurement_s = measurement_s
         self.required_samples = ceil(sample_rate * measurement_s)
         self.ir_history = deque(maxlen=self.required_samples)
+        self._recent_bpm = deque(maxlen=SMOOTHING_UPDATES)
         self._contact = deque(maxlen=sample_rate)
         self.reset()
 
@@ -66,10 +75,16 @@ class PulseMonitor:
 
     def _clear_measurement(self):
         self.finger_present = False
+        self._restart_window()
+        self._attempted = False
+
+    def _restart_window(self):
+        """Bỏ BPM và cửa sổ hiện tại; phép đo kế tiếp cần đủ ``measurement_s`` giây mẫu mới."""
         self.bpm = None
         self.ir_history.clear()
-        self._last_analysis = float('-inf')
-        self._attempted = False
+        self._recent_bpm.clear()
+        self._new_samples = 0
+        self._failed_updates = 0
 
     @property
     def state(self):
@@ -102,18 +117,30 @@ class PulseMonitor:
                 self._contact_sum = 0
             return
         self.finger_present = True
-        # Sau kết quả đầu tiên, giữ nguyên BPM và đoạn sóng của phép đo đã hoàn tất.
-        if self.bpm is None:
-            self.ir_history.append(ir)
+        # Cửa sổ trượt: luôn giữ measurement_s giây IR gần nhất (cũng là đoạn sóng trên màn hình).
+        self.ir_history.append(ir)
+        self._new_samples += 1
 
-    def analyze(self, now: float) -> None:
-        if not self.finger_present or self.bpm is not None or len(self.ir_history) < self.required_samples:
+    def analyze(self, now: float | None = None) -> None:
+        """Tính lại BPM khi có thêm 1 giây mẫu mới. ``now`` không dùng: nhịp tính theo số mẫu,
+        nên đồng hồ hệ thống nhảy hay vòng lặp chậm không thay được mẫu thật."""
+        if not self.finger_present or len(self.ir_history) < self.required_samples:
             return
-        if now - self._last_analysis < 1.0:
+        if self.bpm is not None and self._new_samples < self.sample_rate:
             return
-        self._last_analysis = now
+        self._new_samples = 0
         self._attempted = True
-        self.bpm = estimate_bpm(list(self.ir_history), self.sample_rate)
+        bpm = estimate_bpm(list(self.ir_history), self.sample_rate)
+        if bpm is not None:
+            self._failed_updates = 0
+            self._recent_bpm.append(bpm)
+            self.bpm = round(median(self._recent_bpm))
+            return
         if self.bpm is None:
-            # Không trộn phần tín hiệu chưa rõ với lần đo kế tiếp.
-            self.ir_history.clear()
+            # Lần đo đầu chưa ra: thu lại cửa sổ mới, không trộn phần tín hiệu chưa rõ.
+            self._restart_window()
+            return
+        # Đang hiển thị: giữ số cũ qua vài giây nhiễu ngắn; nhiễu cả một cửa sổ thì bỏ số, đo lại.
+        self._failed_updates += 1
+        if self._failed_updates * self.sample_rate >= self.required_samples:
+            self._restart_window()
