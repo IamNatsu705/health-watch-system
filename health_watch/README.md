@@ -191,7 +191,7 @@ hiển thị nhịp tim ước tính, bước chân, quãng đường, calo ư�
 thái cảnh báo. Terminal còn in gia tốc và IR thô để chẩn đoán cảm biến.
 Khi chưa đặt tay, thẻ nhịp tim hiện `Chưa tiếp xúc`. Khi trung bình IR của 1 giây
 đạt 100.000 counts, thẻ hiện `Đang đo...` và đếm ngược 10 giây (1.000 mẫu
-IR mới tại FIFO 100 Hz). Có số đầu tiên thì thẻ hiện `Đo liên tục`: mỗi giây
+IR mới tại FIFO 100 Hz). Có số đầu tiên thì thẻ hiện BPM và sóng IR: mỗi giây
 PulseMonitor tính lại từ 10 giây IR gần nhất (trung vị mọi khoảng giữa hai nhịp),
 màn hình và web hiện trung vị 5 lần tính gần nhất để một nhịp đếm sai không làm
 số nhảy. Nhiễu ngắn (cử động) thì giữ số cũ; nhiễu suốt 10 giây thì bỏ số và đo

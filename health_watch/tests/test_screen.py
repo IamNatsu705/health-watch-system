@@ -94,4 +94,3 @@ class PulseScreenTests(unittest.TestCase):
             self.assertLess(55+draw.textlength(text,font=FONT_STATUS),226)
         for text in ('Đặt ngón tay lên cảm biến','Giữ tay yên · 10 s','Đo lại · 10 s','Đang chờ kết nối lại'):
             self.assertLess(55+draw.textlength(text,font=FONT_SMALL),226)
-        self.assertLess(155+draw.textlength('Đo liên tục',font=FONT_SMALL),226)

@@ -92,7 +92,6 @@ def render_dashboard(steps, pulse, alert_state: str, now=None, alert_detail: str
         draw.text((55, 69), str(pulse.bpm), font=FONT_VALUE, fill=RED)
         draw.text((113, 89), "BPM~", font=FONT_SMALL, fill=MUTED)
         _pulse_trace(draw, pulse)
-        draw.text((155, 99), "Đo liên tục", font=FONT_SMALL, fill=GREEN)
     else:
         title, detail = {
             "no_contact": ("Chưa tiếp xúc", "Đặt ngón tay lên cảm biến"),
