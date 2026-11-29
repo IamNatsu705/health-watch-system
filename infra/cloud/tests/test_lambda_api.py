@@ -156,7 +156,7 @@ class ProfileApiTests(unittest.TestCase):
         for payload in invalid:
             with self.subTest(payload=payload):
                 status, body = self.call("PUT", payload)
-                self.assertEqual(status, 422)  # cùng mã lỗi với backend local (FastAPI)
+                self.assertEqual(status, 400)  # nhóm web/app chọn 400 cho hồ sơ sai (commit 8fe9200)
                 self.assertIn("detail", body)
 
 

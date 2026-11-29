@@ -28,7 +28,7 @@ from uuid import uuid4
 
 from smbus2 import SMBus
 
-from config import I2C_BUS, MQTT_DEVICE_ID, MPU6050_ADDRESS
+from config import I2C_BUS, MQTT_DEVICE_ID, MPU6050_ADDRESS, STEP_MIN_IMPACT_G
 from inference.walk_gate import load_default_gate
 from clock import clock_synced
 from processing.steps import StepEngine
@@ -104,7 +104,7 @@ def main() -> int:
     csv_path = OUTPUT_DIR / f"{session_id}.csv"
     meta_path = OUTPUT_DIR / f"{session_id}.json"
     gate = load_default_gate()
-    engine = StepEngine(gate=gate)
+    engine = StepEngine(gate=gate, min_impact_g=STEP_MIN_IMPACT_G)
 
     print(f"Hoạt động: {ACTIVITIES[args.activity]}; vị trí: {args.placement}; thời lượng {args.duration:.0f} s")
     for remaining in range(args.countdown, 0, -1):
@@ -192,6 +192,7 @@ def main() -> int:
             "steps_algorithm": engine.steps_algorithm,
             "steps_ai": engine.steps_ai,
             "model": engine.model,
+            "min_impact_g": engine.min_impact_g,
         },
     }
     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")

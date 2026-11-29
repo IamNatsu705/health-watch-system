@@ -106,12 +106,53 @@ người đó.
 Trong ví dụ "cử động tay, không bước nào", mô hình chưa thấy người này vẫn đếm khống 16
 bước, ít hơn nhiều so với 49 bước (thuật toán mới, không AI) và 77 bước (thuật toán cũ).
 
-## 5. Giới hạn cần nói rõ
+## 5. Trên mạch của nhóm (MPU6050 buộc cẳng tay trái)
 
-- **Chưa đánh giá trên MPU6050 của nhóm.** Mọi con số trên đo bằng cảm biến AX3
-  (OxWalk) và Shimmer (Clemson) đeo ở cổ tay. Cần ghi dữ liệu theo
-  [docs/data-collection.md](../docs/data-collection.md) để đo sai số trên chính thiết
-  bị, rồi huấn luyện lại với `--team`.
+Ngày 29/11/2026 nhóm ghi 2 người (S01, S02), mỗi người 8 phiên theo
+[docs/data-collection.md](../docs/data-collection.md): đứng yên, ngồi làm việc, đứng vung
+tay (S02 hai lần: nhanh, chậm), nói chuyện khua tay, đi bình thường, đi không vung tay,
+đi chậm; đếm bước bằng tay. Dữ liệu ở `ml/data/team_recordings/` (không đưa lên git).
+
+**Vấn đề:** mô hình chỉ học OxWalk đếm khống khi vung/khua tay tại chỗ trên mạch này
+(đứng vung tay 82–134 bước mỗi phiên), nhiều hơn cả thuật toán không AI.
+
+**Đã thử và bỏ** (đánh giá bỏ-một-người: train không có người đó, thử trên người đó):
+- Trộn dữ liệu nhóm vào OxWalk (trọng số 10, 30): bước khống gần như không giảm. Đi bộ tự
+  do trong OxWalk (chậm, không đều) có đặc trưng trùng với vung tay trên mạch này.
+- Rừng cây chỉ train trên dữ liệu nhóm: chặn hết vung tay, nhưng khi ngưỡng chọn trên người
+  train thì bỏ sót 28–38% bước đi của người còn lại. Hai người là quá ít cho mô hình này.
+
+**Đang dùng:** mô hình OxWalk giữ nguyên, thêm kiểm tra rung bước chân. Gót chân chạm đất
+truyền rung >5 Hz lên cổ tay; vung tay tại chỗ thì không. `hf_std` (g) đo trên mạch:
+
+| | S01 | S02 |
+|---|---|---|
+| Đi bộ, phân vị 10 | 0,079 | 0,071 |
+| Đứng vung tay, phân vị 90 | 0,031 | 0,030 |
+| Nói chuyện khua tay, trung vị | 0,045 | 0,061 |
+
+Cửa sổ chỉ được tính là đi bộ khi AI nói đi bộ **và** `hf_std >= STEP_MIN_IMPACT_G`
+(`health_watch/config.py`, 0,05). Ngưỡng chọn trên một người (trung điểm giữa hai dòng
+trên) rồi thử trên người kia, theo cả hai chiều: không mất bước đi nào, đứng vung tay còn 0
+bước khống. Đoạn cuối chưa đủ 5 s khi dừng ghi/đứt mẫu được tính tiếp nếu cửa sổ trước là
+đi bộ (trước đây bị bỏ, làm AI thiếu ~4% mỗi phiên 2 phút). `StepEngine` thật trên 16 phiên:
+
+| | Bước khống (8 phiên không đi bộ) | Sai số đi bộ (7 phiên, 1.255 bước) |
+|---|---|---|
+| Thuật toán | 391 | 1,8% |
+| AI chỉ OxWalk | 595 | 1,4% |
+| **AI + kiểm tra rung** | **135** | **1,4%** |
+
+Còn lại chủ yếu là khua tay khi nói (S01 70, S02 65 bước): cử động mạnh có rung gần
+bằng đi bộ nhẹ. Ngưỡng là hiệu chỉnh cho mạch và cách đeo này: trên OxWalk (cảm biến khác)
+12% cửa sổ đi bộ có `hf_std < 0,05`, nên không dùng cho dữ liệu thiết bị khác (mặc định 0
+= tắt). Đổi cảm biến, vị trí hay dây buộc thì phải đo lại. Hai người là mẫu nhỏ: người đi
+rất nhẹ chân có thể bị thiếu bước.
+
+## 6. Giới hạn cần nói rõ
+
+- Con số ở mục 1–4 đo bằng cảm biến AX3 (OxWalk) và Shimmer (Clemson) đeo ở cổ tay; trên
+  mạch của nhóm xem mục 5.
 - **Đi lộn xộn trong phòng bị đếm dư** khoảng 35%: bước ngắn, xoay người, dồn trọng tâm.
 - Hai bộ dữ liệu là người trưởng thành khỏe mạnh ở Anh/Mỹ, nên không đại diện cho người
   già đi chậm, người dùng dụng cụ hỗ trợ hay trẻ em.
@@ -121,7 +162,7 @@ bước, ít hơn nhiều so với 49 bước (thuật toán mới, không AI) v
   0,414 × chiều cao hoặc tự đo; phương trình ACSM), không phải phép đo.
 - Không phải thiết bị y tế.
 
-## 6. Trích dẫn
+## 7. Trích dẫn
 
 - Small, S., von Fritsch, L., Doherty, A., Khalid, S., Price, A. (2022). *OxWalk: Wrist
   and hip-based activity tracker dataset for free-living step detection and gait

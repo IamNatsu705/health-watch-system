@@ -83,6 +83,14 @@ SOS_BUTTON_GPIO = 23  # Nút nối GPIO23 với GND, dùng pull-up nội bộ.
 FALL_CANCEL_WINDOW_S = 30.0
 FALL_IMMOBILE_S = 10.0
 
+# Rung bước chân tối thiểu (hf_std, g) để AI tính một cửa sổ 5 s là đi bộ; xem StepEngine.
+# Hiệu chỉnh cho MẠCH NÀY (MPU6050 trên breadboard buộc cẳng tay trái), dữ liệu nhóm 29/11/2026:
+# hf_std khi đi bộ (phân vị 10): S01 0,079, S02 0,071; khi đứng vung tay (phân vị 90): <= 0,031.
+# Chọn ngưỡng trên một người, thử trên người kia: bước khống khi vung/khua tay 566 -> 108,
+# không mất bước đi nào. Lấy 0,05 (ngưỡng thấp hơn của hai người) để ưu tiên không bỏ sót bước
+# đi thật. Đổi cảm biến/cách đeo thì phải đo lại; 0 = tắt.
+STEP_MIN_IMPACT_G = 0.05
+
 # Chiều cao/cân nặng không đặt cứng ở đây: người dùng nhập trên web/app, backend
 # gửi qua topic MQTT `config`, Pi lưu ở state/profile.json. Chưa có hồ sơ thì
 # quãng đường/kcal hiển thị "--" thay vì dùng số mẫu.

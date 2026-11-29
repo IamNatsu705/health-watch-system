@@ -15,6 +15,7 @@ from config import (
     ENV_FILE_LOADED,
     FALL_CANCEL_WINDOW_S,
     FALL_IMMOBILE_S,
+    STEP_MIN_IMPACT_G,
     I2C_BUS,
     I2C_READ_ATTEMPTS,
     MAX30102_ADDRESS,
@@ -126,7 +127,7 @@ def main() -> None:
         screen = Screen()
         screen.status("KHOI DONG CAM BIEN", "Kiem tra I2C...")
         gate = load_default_gate()
-        engine = StepEngine(gate=gate)
+        engine = StepEngine(gate=gate, min_impact_g=STEP_MIN_IMPACT_G)
         profile_store = ProfileStore()
         tracker = StepTracker(engine, DailyStepStore(), profile_store.load())
         session_started_at = utc_now()
