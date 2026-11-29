@@ -16,7 +16,7 @@ const AI = { key: 'ai', label: 'Có AI', color: '#338ced' }
 const ALG = { key: 'algorithm', label: 'Không AI (chỉ thuật toán)', color: '#00a888' }
 
 const HIDE_KEY = 'health-watch-hide-ai-compare'
-const hidden = ref(localStorage.getItem(HIDE_KEY) === '1')
+const hidden = ref(localStorage.getItem(HIDE_KEY) !== '0')
 function toggle() {
   hidden.value = !hidden.value
   localStorage.setItem(HIDE_KEY, hidden.value ? '1' : '0')

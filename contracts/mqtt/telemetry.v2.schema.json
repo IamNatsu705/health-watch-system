@@ -49,6 +49,22 @@
         }
       ]
     },
+    "logs": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["occurred_at", "level", "component", "operation", "message"],
+        "properties": {
+          "occurred_at": { "type": "string", "format": "date-time" },
+          "level": { "enum": ["WARNING", "ERROR", "CRITICAL"] },
+          "component": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "operation": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "message": { "type": "string", "minLength": 1, "maxLength": 1000 }
+        }
+      }
+    },
     "metrics": {
       "type": "object",
       "additionalProperties": false,

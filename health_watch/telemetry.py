@@ -50,6 +50,7 @@ class DeviceMessageFactory:
         session_started_at: str,
         uptime_s: float,
         clock_synced: bool,
+        logs: list[dict] | None = None,
     ) -> dict:
         if imu_status not in IMU_STATUSES:
             raise ValueError(f"imu_status không hợp lệ: {imu_status}")
@@ -72,6 +73,7 @@ class DeviceMessageFactory:
             "step_algorithm": STEP_ALGORITHM,
             "step_model": dict(step_model) if step_model else None,
             "distance_basis": dict(distance_basis) if distance_basis else None,
+            "logs": [dict(entry) for entry in (logs or [])],
             "metrics": {
                 "heart_rate_bpm": heart_rate_bpm,
                 "finger_present": bool(finger_present),

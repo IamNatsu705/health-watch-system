@@ -95,6 +95,17 @@ class DeviceMessageFactoryTests(unittest.TestCase):
         self.assertEqual(payload["last_command_id"], command_id)
         self.assertIsNotNone(payload["expires_at"])
 
+    def test_operational_logs_are_embedded_in_telemetry(self):
+        factory = DeviceMessageFactory("pi-watch-test")
+        entry = {
+            "occurred_at": "2026-11-29T00:00:00.000Z",
+            "level": "WARNING",
+            "component": "health_watch.sensor",
+            "operation": "poll",
+            "message": "sensor timeout",
+        }
+        payload = self.telemetry(factory, logs=[entry])
+        self.assertEqual(payload["logs"], [entry])
 
 if __name__ == "__main__":
     unittest.main()

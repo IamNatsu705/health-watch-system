@@ -26,6 +26,9 @@ from config import (
     MQTT_CLIENT_KEY,
     MQTT_HOST,
     MQTT_KEEPALIVE_S,
+    MQTT_LOG_BUFFER_SIZE,
+    MQTT_LOG_DEDUP_S,
+    MQTT_LOG_ENABLED,
     MQTT_OUTBOX_SIZE,
     MQTT_PASSWORD,
     MQTT_PORT,
@@ -37,6 +40,7 @@ from config import (
     SAMPLE_INTERVAL_S,
     SCREEN_INTERVAL_S,
 )
+from cloud_logging import TelemetryLogHandler
 from fall_alarm import ALARM, CHECK, FallAlarm
 from inference.walk_gate import load_default_gate
 from mqtt_publisher import BrokerSettings, MqttPublisher
@@ -75,6 +79,7 @@ def main() -> None:
     final_telemetry = None
     last_command_id = None
     last_reported_output = None
+    cloud_log_handler = None
     try:
         if MQTT_ENABLED:
             if MQTT_PUBLISH_INTERVAL_S <= 0:
@@ -102,6 +107,12 @@ def main() -> None:
                 offline_status=messages.status("offline"),
             )
             publisher.start()
+            if MQTT_LOG_ENABLED:
+                cloud_log_handler = TelemetryLogHandler(
+                    dedupe_window_s=MQTT_LOG_DEDUP_S,
+                    buffer_size=MQTT_LOG_BUFFER_SIZE,
+                )
+                logging.getLogger().addHandler(cloud_log_handler)
         else:
             print("MQTT dang tat. Dat MQTT_ENABLED=1 sau khi cau hinh broker.")
 
@@ -151,6 +162,11 @@ def main() -> None:
                     session_started_at=session_started_at,
                     uptime_s=time.monotonic() - process_started,
                     clock_synced=clock_synced(),
+                    logs=(
+                        cloud_log_handler.drain()
+                        if cloud_log_handler is not None and publisher and publisher.connected
+                        else []
+                    ),
                 )
 
             last_screen = float("-inf")
@@ -329,6 +345,9 @@ def main() -> None:
                     ))
                 if final_telemetry is not None:
                     publisher.publish_telemetry(final_telemetry())
+                if cloud_log_handler is not None:
+                    logging.getLogger().removeHandler(cloud_log_handler)
+                    cloud_log_handler.close()
                 publisher.stop()
 
 
@@ -337,8 +356,15 @@ def stop_on_sigterm(signum, frame):
     raise KeyboardInterrupt
 
 
+def log_diagnostic(signum, frame):
+    """SIGUSR1 creates one harmless warning for end-to-end log testing."""
+    log.warning("Manual cloud log diagnostic requested")
+
+
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, stop_on_sigterm)
+    if hasattr(signal, "SIGUSR1"):
+        signal.signal(signal.SIGUSR1, log_diagnostic)
     try:
         main()
     except KeyboardInterrupt:

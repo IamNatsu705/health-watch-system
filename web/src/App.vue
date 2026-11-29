@@ -387,17 +387,17 @@ onUnmounted(() => clearInterval(timer))
     <main class="dashboard">
       <section class="intro">
         <div>
-          <p class="eyebrow">TỔNG QUAN THIẾT BỊ</p>
-          <h1>Sức khỏe trong tầm mắt.</h1>
-          <p class="intro-copy">Dữ liệu thật từ Raspberry Pi (MPU6050, MAX30102) qua MQTT, PostgreSQL và API.</p>
+          <p class="eyebrow">TỔNG QUAN SỨC KHỎE</p>
+          <h1>Theo dõi sức khỏe mỗi ngày</h1>
+          <p class="intro-copy">Xem nhịp tim, vận động và trạng thái thiết bị trong một nơi.</p>
         </div>
         <div class="device-picker">
-          <label for="device">THIẾT BỊ</label>
+          <label for="device">Chọn thiết bị</label>
           <select id="device" :value="selectedId" @change="selectDevice">
-            <option v-if="!devices.length" value="">Chưa có thiết bị đăng ký gửi dữ liệu</option>
+            <option v-if="!devices.length" value="">Chưa có thiết bị</option>
             <option v-for="item in devices" :key="item.id" :value="item.id">{{ item.name }} — {{ item.online ? 'đang gửi' : 'offline' }}</option>
           </select>
-          <span class="device-state" :class="isFresh ? 'online' : 'offline'"><i></i>{{ isFresh ? 'Đang cập nhật' : (current ? `Dữ liệu cũ · ${ageLabel(current.age_s)}` : 'Chưa có dữ liệu') }}</span>
+          <span class="device-state" :class="isFresh ? 'online' : 'offline'"><i></i>{{ isFresh ? 'Trực tuyến · dữ liệu mới' : (current ? `Dữ liệu cũ · ${ageLabel(current.age_s)}` : 'Chưa có dữ liệu') }}</span>
         </div>
       </section>
 
@@ -417,15 +417,45 @@ onUnmounted(() => clearInterval(timer))
       </div>
       <div v-if="error" class="notice error">Không tải được dữ liệu: {{ error }}</div>
       <div v-else-if="loading" class="notice">Đang kết nối hệ thống…</div>
-      <div v-else-if="!selectedId" class="notice">Chưa có thiết bị nào trong MQTT_DEVICES gửi dữ liệu. Kiểm tra Pi đã chạy và dùng đúng tài khoản MQTT riêng.</div>
+      <div v-else-if="!selectedId" class="notice">Chưa tìm thấy thiết bị. Hãy kiểm tra thiết bị đã bật và đang kết nối mạng.</div>
       <div v-else-if="!current" class="notice">Thiết bị chưa gửi số đo nào.</div>
       <div v-if="isStale" class="notice warning">Thiết bị không gửi dữ liệu mới từ {{ ageLabel(current.age_s) }}. Các số bên dưới là lần đo cuối, không phải giá trị hiện tại.</div>
       <div v-if="current?.legacy" class="notice warning">Bản đo cuối từ firmware cũ (thuật toán peak-v1, sai số lớn). Cập nhật mã trên Pi để có số bước đáng tin.</div>
       <div v-if="imuProblem && !isStale" class="notice error">{{ imuProblem }}</div>
 
+      <div class="section-heading"><div><p class="eyebrow">HÔM NAY</p><h2>Chỉ số chính</h2></div><p>Dữ liệu từ thiết bị đã chọn</p></div>
+      <section class="metrics-grid" :class="{ stale: isStale }">
+        <article class="metric-card heart-card">
+          <div class="card-heading"><span class="metric-icon heart-icon">♥</span><span>Nhịp tim</span></div>
+          <div class="metric-value"><strong>{{ current?.heart_rate_bpm ?? '--' }}</strong><span>nhịp/phút</span></div>
+          <p>{{ current?.finger_present ? 'Đang nhận tín hiệu từ cảm biến' : 'Chưa nhận tín hiệu từ ngón tay' }}</p>
+          <svg class="pulse-chart" viewBox="0 0 100 42" preserveAspectRatio="none" aria-label="Xu hướng nhịp tim">
+            <line x1="0" y1="38" x2="100" y2="38" stroke="#e4e9ed" stroke-width="0.5" />
+            <polyline v-if="heartPoints" :points="heartPoints" fill="none" stroke="#d95f69" stroke-width="1.4" vector-effect="non-scaling-stroke" />
+          </svg>
+        </article>
+
+        <article class="metric-card">
+          <div class="card-heading"><span class="metric-icon step-icon">↗</span><span>Bước chân</span></div>
+          <div class="metric-value"><strong>{{ today?.sessions ? today.steps.toLocaleString('vi-VN') : '--' }}</strong><span>bước</span></div>
+          <p>{{ stepSourceLabel }}</p>
+          <p v-if="walkingLabel" class="step-live">{{ walkingLabel }}</p>
+        </article>
+        <article class="metric-card">
+          <div class="card-heading"><span class="metric-icon distance-icon">⌁</span><span>Quãng đường</span></div>
+          <div class="metric-value"><strong>{{ today?.distance_m != null ? (today.distance_m / 1000).toFixed(2) : '--' }}</strong><span>km</span></div>
+          <p>{{ distanceBasisLabel }}</p>
+        </article>
+        <article class="metric-card">
+          <div class="card-heading"><span class="metric-icon calorie-icon">✦</span><span>Năng lượng</span></div>
+          <div class="metric-value"><strong>{{ today?.calories_kcal != null ? Math.round(today.calories_kcal) : '--' }}</strong><span>kcal</span></div>
+          <p>{{ profile ? 'Ước tính từ quãng đường và cân nặng' : 'Thêm cân nặng trong hồ sơ để ước tính' }}</p>
+        </article>
+      </section>
+
       <section class="remote-alert-panel">
         <div class="remote-alert-copy">
-          <p class="eyebrow">ĐIỀU KHIỂN TỪ XA</p>
+          <p class="eyebrow">CẢNH BÁO</p>
           <h2>Còi và đèn cảnh báo</h2>
           <p>Bật LED đỏ và còi trong 10 giây. Thiết bị tự tắt nếu không nhận thêm lệnh.</p>
         </div>
@@ -446,7 +476,7 @@ onUnmounted(() => clearInterval(timer))
               @click="toggleRemoteAlert"
             >
               <span class="alert-toggle-track"><span class="alert-toggle-thumb"></span></span>
-              <span class="alert-toggle-label">{{ alertToggleOn ? 'ON' : 'OFF' }}</span>
+              <span class="alert-toggle-label">{{ alertToggleOn ? 'Bật' : 'Tắt' }}</span>
             </button>
           </div>
           <small v-if="commandMessage" :class="{ 'command-error': commandError }">{{ commandMessage }}</small>
@@ -455,38 +485,7 @@ onUnmounted(() => clearInterval(timer))
         </div>
       </section>
 
-      <section class="metrics-grid" :class="{ stale: isStale }">
-        <article class="metric-card heart-card">
-          <div class="card-heading"><span class="metric-icon heart-icon">♥</span><span>NHỊP TIM</span></div>
-          <div class="metric-value"><strong>{{ current?.heart_rate_bpm ?? '--' }}</strong><span>BPM ~</span></div>
-          <p>{{ current?.finger_present ? 'Tín hiệu cảm biến hiện có' : 'Chưa có tín hiệu ngón tay' }}</p>
-          <svg class="pulse-chart" viewBox="0 0 100 42" preserveAspectRatio="none" aria-label="Xu hướng nhịp tim">
-            <line x1="0" y1="38" x2="100" y2="38" stroke="#294055" stroke-width="0.5" />
-            <polyline v-if="heartPoints" :points="heartPoints" fill="none" stroke="#ff6675" stroke-width="1.4" vector-effect="non-scaling-stroke" />
-          </svg>
-        </article>
-
-        <article class="metric-card">
-          <div class="card-heading"><span class="metric-icon step-icon">↗</span><span>BƯỚC CHÂN</span></div>
-          <div class="metric-value"><strong>{{ today?.sessions ? today.steps.toLocaleString('vi-VN') : '--' }}</strong><span>bước hôm nay</span></div>
-          <p>{{ stepSourceLabel }}</p>
-          <p v-if="walkingLabel" class="step-live">{{ walkingLabel }}</p>
-          <p v-if="current && !current.legacy" class="step-session">Phiên này: AI {{ current.steps_ai_session ?? '—' }} · thuật toán {{ current.steps_algorithm_session }}</p>
-        </article>
-        <article class="metric-card">
-          <div class="card-heading"><span class="metric-icon distance-icon">⌁</span><span>QUÃNG ĐƯỜNG</span></div>
-          <div class="metric-value"><strong>{{ today?.distance_m != null ? (today.distance_m / 1000).toFixed(2) : '--' }}</strong><span>km ~ hôm nay</span></div>
-          <p>{{ distanceBasisLabel }}</p>
-        </article>
-        <article class="metric-card">
-          <div class="card-heading"><span class="metric-icon calorie-icon">✦</span><span>NĂNG LƯỢNG</span></div>
-          <div class="metric-value"><strong>{{ today?.calories_kcal != null ? Math.round(today.calories_kcal) : '--' }}</strong><span>kcal ~ hôm nay</span></div>
-          <p>{{ profile ? 'Năng lượng vận động ước tính theo phương trình ACSM (đi 0,5 / chạy 1,0 kcal/kg/km)' : 'Cần cân nặng thật để ước tính' }}</p>
-        </article>
-      </section>
-
-      <StepComparison :daily="daily" :history="history" :current="current" :fresh="isFresh" />
-
+      <div class="section-heading"><div><p class="eyebrow">VẬN ĐỘNG</p><h2>Xu hướng và hồ sơ</h2></div></div>
       <section class="lower-grid steps-grid">
         <article class="panel">
           <div class="panel-title"><div><p class="eyebrow">7 NGÀY</p><h2>Số bước theo ngày</h2></div></div>
@@ -515,8 +514,10 @@ onUnmounted(() => clearInterval(timer))
         </article>
       </section>
 
+      <StepComparison :daily="daily" :history="history" :current="current" :fresh="isFresh" />
+
       <section class="lower-grid">
-        <article class="panel"><div class="panel-title"><div><p class="eyebrow">THIẾT BỊ</p><h2>Trạng thái</h2></div><span class="panel-dot" :class="isFresh ? 'online' : 'offline'"></span></div>
+        <article class="panel"><div class="panel-title"><div><p class="eyebrow">THIẾT BỊ</p><h2>Chi tiết kỹ thuật</h2></div><span class="panel-dot" :class="isFresh ? 'online' : 'offline'"></span></div>
           <div class="status-row"><span>Server nhận lúc</span><strong>{{ timeLabel(current?.received_at) }}</strong></div>
           <div class="status-row"><span>Cảm biến chuyển động</span><strong>{{ current?.imu_status || '—' }}</strong></div>
           <div class="status-row"><span>Mô hình AI bước chân</span><strong>{{ modelLabel || 'chưa nạp' }}</strong></div>

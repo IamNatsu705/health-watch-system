@@ -161,3 +161,21 @@ Kiểm tra thủ công cả web và app:
 ## 9. Giới hạn bảo mật
 
 APK debug đang cho phép HTTP cleartext để thử trong LAN. Cấu hình local chưa có đăng nhập người dùng và CORS còn mở. Trước khi phát hành thật cần HTTPS, xác thực/phân quyền, giới hạn CORS, API domain cố định, APK/AAB release được ký và cất keystore ngoài Git.
+
+## 10. Đóng gói web để deploy thủ công lên Amplify
+
+Từ thư mục gốc dự án:
+
+```powershell
+Set-Location web
+npm.cmd run build
+Set-Location ..
+python scripts/package_amplify.py
+```
+
+Upload `web/health-watch-web-amplify-v6.zip` lên nhánh Amplify đang phục vụ trang.
+ZIP phải có `index.html` và thư mục `assets/` ngay ở gốc, với tên entry
+`assets/index-....js` và `assets/index-....css` dùng dấu `/`. Trên Windows,
+không tạo ZIP bằng cách truyền đường dẫn có dấu `\` vào ZIP entry; các bản
+`health-watch-web-amplify.zip` và `health-watch-web-amplify-v5.zip` bị lỗi này.
+Sau deploy, kiểm tra cả `/` và hai URL `/assets/...` trong `index.html` đều trả 200.

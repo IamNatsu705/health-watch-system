@@ -60,6 +60,11 @@ MQTT_CLIENT_KEY = os.environ.get("MQTT_CLIENT_KEY", "").strip()
 MQTT_PUBLISH_INTERVAL_S = float(os.environ.get("MQTT_PUBLISH_INTERVAL_S", "1.0"))
 MQTT_KEEPALIVE_S = int(os.environ.get("MQTT_KEEPALIVE_S", "30"))
 MQTT_OUTBOX_SIZE = int(os.environ.get("MQTT_OUTBOX_SIZE", "200"))
+MQTT_LOG_ENABLED = os.environ.get("MQTT_LOG_ENABLED", "1").strip().lower() in {
+    "1", "true", "yes", "on",
+}
+MQTT_LOG_DEDUP_S = float(os.environ.get("MQTT_LOG_DEDUP_S", "60"))
+MQTT_LOG_BUFFER_SIZE = int(os.environ.get("MQTT_LOG_BUFFER_SIZE", "20"))
 
 # Ghi PPG thô (RED/IR) của MAX30102 ra logs/ppg_*.csv trong khi hệ thống chạy (nghiên cứu
 # nhịp tim, ví dụ đối chiếu nhiễu PPG với lúc đang đi bộ). Mặc định tắt vì file lớn

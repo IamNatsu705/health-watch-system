@@ -92,6 +92,9 @@ Quy tắc:
   sắp xếp và chia ngày theo `received_at` của server.
 - JSON không được chứa `NaN`/`Infinity`. Không gửi gia tốc thô liên tục; dữ liệu thô
   chỉ được ghi cục bộ bằng `record_imu.py` để huấn luyện/kiểm định.
+- `logs` là tối đa 20 bản ghi `WARNING`/`ERROR`/`CRITICAL` mới kể từ lần gửi trước.
+  Chúng nằm ngay trong telemetry nên AWS IoT Rule hiện tại ghi cùng item vào
+  `HealthWatchTelemetry`; không cần topic hoặc bảng DynamoDB riêng.
 
 ## 4. Event
 
