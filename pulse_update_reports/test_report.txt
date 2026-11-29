@@ -1,0 +1,117 @@
+test_fall_is_red_without_buzzer_but_sos_uses_buzzer (test_alerts.AlertOutputTests.test_fall_is_red_without_buzzer_but_sos_uses_buzzer) ... ok
+test_free_fall_impact_rotation_and_stillness_confirm (test_fall.FallDetectorTests.test_free_fall_impact_rotation_and_stillness_confirm) ... ok
+test_impact_without_rotation_does_not_confirm (test_fall.FallDetectorTests.test_impact_without_rotation_does_not_confirm) ... ok
+test_movement_after_impact_prevents_confirmation (test_fall.FallDetectorTests.test_movement_after_impact_prevents_confirmation) ... ok
+test_rotation_without_impact_does_not_confirm (test_fall.FallDetectorTests.test_rotation_without_impact_does_not_confirm) ... ok
+test_baseline_time_constant_same_at_25_and_100_hz (test_fall.SampleRateIndependenceTests.test_baseline_time_constant_same_at_25_and_100_hz) ... ok
+test_free_fall_impact_rotation_and_stillness_confirm_at_100_hz (test_fall.SampleRateIndependenceTests.test_free_fall_impact_rotation_and_stillness_confirm_at_100_hz) ... ok
+test_beep_pattern_and_restart_does_not_reset_clock (test_fall_alarm.FallAlarmTests.test_beep_pattern_and_restart_does_not_reset_clock) ... ok
+test_button_in_cancel_window_cancels_without_alarm (test_fall_alarm.FallAlarmTests.test_button_in_cancel_window_cancels_without_alarm) ... ok
+test_lying_still_escalates_once_after_window (test_fall_alarm.FallAlarmTests.test_lying_still_escalates_once_after_window) ... ok
+test_missing_imu_samples_count_as_immobile (test_fall_alarm.FallAlarmTests.test_missing_imu_samples_count_as_immobile) ... ok
+test_moving_after_fall_waits_for_button_then_escalates_once_still (test_fall_alarm.FallAlarmTests.test_moving_after_fall_waits_for_button_then_escalates_once_still) ... ok
+test_wrist_rotation_counts_as_movement_but_offset_and_noise_do_not (test_fall_alarm.FallAlarmTests.test_wrist_rotation_counts_as_movement_but_offset_and_noise_do_not) ... ok
+test_frozen_identical_frames_are_rejected (test_mpu6050.ImuStreamTests.test_frozen_identical_frames_are_rejected) ... ok
+test_i2c_error_returns_no_samples_and_retries (test_mpu6050.ImuStreamTests.test_i2c_error_returns_no_samples_and_retries) ... ok
+test_no_new_samples_triggers_error (test_mpu6050.ImuStreamTests.test_no_new_samples_triggers_error) ... ok
+test_overflow_marks_gap (test_mpu6050.ImuStreamTests.test_overflow_marks_gap) ... ok
+test_samples_are_evenly_spaced_despite_irregular_polls (test_mpu6050.ImuStreamTests.test_samples_are_evenly_spaced_despite_irregular_polls) ... ok
+test_saturation_is_reported (test_mpu6050.ImuStreamTests.test_saturation_is_reported) ... ok
+test_sensor_reset_to_sleep_is_detected (test_mpu6050.ImuStreamTests.test_sensor_reset_to_sleep_is_detected) ... ok
+test_configures_fifo_100hz_with_anti_alias_filter (test_mpu6050.MpuDriverTests.test_configures_fifo_100hz_with_anti_alias_filter) ... ok
+test_mpu6500_also_sets_accel_filter (test_mpu6050.MpuDriverTests.test_mpu6500_also_sets_accel_filter) ... ok
+test_overflow_resets_fifo (test_mpu6050.MpuDriverTests.test_overflow_resets_fifo) ... ok
+test_partial_frame_is_left_for_next_read (test_mpu6050.MpuDriverTests.test_partial_frame_is_left_for_next_read) ... ok
+test_reads_fifo_in_aligned_chunks (test_mpu6050.MpuDriverTests.test_reads_fifo_in_aligned_chunks) ... ok
+test_unknown_chip_and_failed_readback_are_errors (test_mpu6050.MpuDriverTests.test_unknown_chip_and_failed_readback_are_errors) ... ok
+test_mqtt_publisher (unittest.loader._FailedTest.test_mqtt_publisher) ... ERROR
+test_acsm_walking_and_running_energy (test_profile_storage.ProfileTests.test_acsm_walking_and_running_energy) ... ok
+test_height_based_and_measured_step_length (test_profile_storage.ProfileTests.test_height_based_and_measured_step_length) ... ok
+test_no_profile_means_no_estimate (test_profile_storage.ProfileTests.test_no_profile_means_no_estimate) ... ok
+test_rejects_out_of_range_values (test_profile_storage.ProfileTests.test_rejects_out_of_range_values) ... ok
+test_corrupt_profile_is_ignored (test_profile_storage.StorageTests.test_corrupt_profile_is_ignored) ... Bỏ qua file trạng thái hỏng /tmp/tmpmsnhjogo/profile.json: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+ok
+test_daily_steps_persist_and_roll_over (test_profile_storage.StorageTests.test_daily_steps_persist_and_roll_over) ... ok
+test_older_config_is_not_applied (test_profile_storage.StorageTests.test_older_config_is_not_applied) ... ok
+test_profile_round_trip_and_clear (test_profile_storage.StorageTests.test_profile_round_trip_and_clear) ... ok
+test_storage_errors_do_not_raise (test_profile_storage.StorageTests.test_storage_errors_do_not_raise) ... Không lưu được /tmp/tmpvgutydcf: [Errno 21] Is a directory: '/tmp/.tmpvgutydcf.tmp' -> '/tmp/tmpvgutydcf'
+ok
+test_unsynced_clock_does_not_load_or_write_a_guessed_day (test_profile_storage.StorageTests.test_unsynced_clock_does_not_load_or_write_a_guessed_day) ... ok
+test_config (test_pulse.PulseTests.test_config) ... ok
+test_error_resets_all (test_pulse.PulseTests.test_error_resets_all) ... ok
+test_flat_signal_retries_without_fake_bpm (test_pulse.PulseTests.test_flat_signal_retries_without_fake_bpm) ... ok
+test_no_contact (test_pulse.PulseTests.test_no_contact) ... ok
+test_prefix_identical_to_original (test_pulse.PulseTests.test_prefix_identical_to_original) ... ok
+test_remove_and_reapply (test_pulse.PulseTests.test_remove_and_reapply) ... ok
+test_threshold_equality (test_pulse.PulseTests.test_threshold_equality) ... ok
+test_wait_then_hold_single_result (test_pulse.PulseTests.test_wait_then_hold_single_result) ... ok
+test_wall_clock_does_not_replace_samples (test_pulse.PulseTests.test_wall_clock_does_not_replace_samples) ... ok
+test_overflow_stops_batch_and_read_samples_raises (test_pulse_sensor.DriverTests.test_overflow_stops_batch_and_read_samples_raises) ... ok
+test_rate_can_be_lowered_for_full_system (test_pulse_sensor.DriverTests.test_rate_can_be_lowered_for_full_system) ... ok
+test_reads_pending_samples_in_chunks (test_pulse_sensor.DriverTests.test_reads_pending_samples_in_chunks) ... ok
+test_wrong_part_id_is_rejected (test_pulse_sensor.DriverTests.test_wrong_part_id_is_rejected) ... ok
+test_csv_format_matches_research_logs (test_pulse_sensor.LoggerTests.test_csv_format_matches_research_logs) ... ok
+test_fifo_overflow_does_not_raise_and_reinitialises_with_new_csv_session (test_pulse_sensor.PulseSensorTests.test_fifo_overflow_does_not_raise_and_reinitialises_with_new_csv_session) ... MAX30102 lỗi, bộ đếm bước vẫn chạy: FIFO đầy: test
+ok
+test_h03_registers (test_pulse_sensor.PulseSensorTests.test_h03_registers) ... ok
+test_init_errors_are_contained (test_pulse_sensor.PulseSensorTests.test_init_errors_are_contained) ... MAX30102 lỗi, bộ đếm bước vẫn chạy: SAMPLE_RATE sai
+ok
+test_missing_samples_timeout_resets_monitor (test_pulse_sensor.PulseSensorTests.test_missing_samples_timeout_resets_monitor) ... MAX30102 lỗi, bộ đếm bước vẫn chạy: Không có mẫu mới trong 0,5 s
+ok
+test_samples_go_to_monitor_and_log (test_pulse_sensor.PulseSensorTests.test_samples_go_to_monitor_and_log) ... ok
+test_state_messages_fit (test_screen.PulseScreenTests.test_state_messages_fit) ... ok
+test_strip_frame_reassembles_with_rotation (test_screen.PulseScreenTests.test_strip_frame_reassembles_with_rotation) ... ok
+test_fall_alert_texts_fit_status_card (test_screen.ScreenTests.test_fall_alert_texts_fit_status_card) ... ok
+test_no_finger_graph_ignores_ir_noise (test_screen.ScreenTests.test_no_finger_graph_ignores_ir_noise) ... ok
+test_imu_error_changes_card_and_badge (test_screen.StepCardTests.test_imu_error_changes_card_and_badge) ... ok
+test_missing_profile_renders_without_numbers (test_screen.StepCardTests.test_missing_profile_renders_without_numbers) ... ok
+test_algorithm_is_primary_without_model (test_step_tracker.StepTrackerTests.test_algorithm_is_primary_without_model) ... ok
+test_late_ntp_sync_restores_today_without_new_steps (test_step_tracker.StepTrackerTests.test_late_ntp_sync_restores_today_without_new_steps) ... ok
+test_midnight_rollover_happens_without_new_steps (test_step_tracker.StepTrackerTests.test_midnight_rollover_happens_without_new_steps) ... ok
+test_no_profile_means_no_estimates (test_step_tracker.StepTrackerTests.test_no_profile_means_no_estimates) ... ok
+test_profile_change_does_not_recompute_earlier_steps (test_step_tracker.StepTrackerTests.test_profile_change_does_not_recompute_earlier_steps) ... ok
+test_unknown_date_is_labelled (test_step_tracker.StepTrackerTests.test_unknown_date_is_labelled) ... ok
+test_gate_controls_ai_count_on_real_walking (test_steps.EngineTests.test_gate_controls_ai_count_on_real_walking) ... ok
+test_rejects_model_with_other_sample_rate (test_steps.EngineTests.test_rejects_model_with_other_sample_rate) ... ok
+test_signal_reset_does_not_chain_steps_across_gap (test_steps.EngineTests.test_signal_reset_does_not_chain_steps_across_gap) ... ok
+test_still_sensor_counts_nothing (test_steps.EngineTests.test_still_sensor_counts_nothing) ... ok
+test_without_model_ai_count_is_absent_not_zero (test_steps.EngineTests.test_without_model_ai_count_is_absent_not_zero) ... ok
+test_biquad_dc_gain (test_steps.FilterTests.test_biquad_dc_gain) ... ok
+test_butterworth_coefficients_match_scipy (test_steps.FilterTests.test_butterworth_coefficients_match_scipy) ... ok
+test_reset_starts_in_steady_state (test_steps.FilterTests.test_reset_starts_in_steady_state) ... ok
+test_bout_requires_regular_sequence (test_steps.PeakAndBoutTests.test_bout_requires_regular_sequence) ... ok
+test_irregular_peaks_are_not_steps (test_steps.PeakAndBoutTests.test_irregular_peaks_are_not_steps) ... ok
+test_isolated_peaks_are_not_steps (test_steps.PeakAndBoutTests.test_isolated_peaks_are_not_steps) ... ok
+test_refractory_keeps_larger_peak (test_steps.PeakAndBoutTests.test_refractory_keeps_larger_peak) ... ok
+test_probability_is_bounded (test_steps.RealModelTests.test_probability_is_bounded) ... ok
+test_real_arm_movement_without_steps_is_rejected_by_ai (test_steps.RealModelTests.test_real_arm_movement_without_steps_is_rejected_by_ai) ... ok
+test_real_walking_is_counted (test_steps.RealModelTests.test_real_walking_is_counted) ... ok
+test_alert_state_reports_real_outputs_and_expiry (test_telemetry.DeviceMessageFactoryTests.test_alert_state_reports_real_outputs_and_expiry) ... ok
+test_event_types_match_mqtt_contract (test_telemetry.DeviceMessageFactoryTests.test_event_types_match_mqtt_contract) ... ok
+test_events_increment_sequence_and_have_unique_ids (test_telemetry.DeviceMessageFactoryTests.test_events_increment_sequence_and_have_unique_ids) ... ok
+test_missing_profile_and_model_are_null_not_invented (test_telemetry.DeviceMessageFactoryTests.test_missing_profile_and_model_are_null_not_invented) ... ok
+test_rejects_inconsistent_ai_fields_and_unknown_imu_status (test_telemetry.DeviceMessageFactoryTests.test_rejects_inconsistent_ai_fields_and_unknown_imu_status) ... ok
+test_rejects_invalid_device_and_event (test_telemetry.DeviceMessageFactoryTests.test_rejects_invalid_device_and_event) ... ok
+test_telemetry_v2_carries_provenance_and_rounds_estimates (test_telemetry.DeviceMessageFactoryTests.test_telemetry_v2_carries_provenance_and_rounds_estimates) ... ok
+
+======================================================================
+ERROR: test_mqtt_publisher (unittest.loader._FailedTest.test_mqtt_publisher)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_mqtt_publisher
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.13/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/mnt/data/pulse_update/health-watch-system-main/health_watch/tests/test_mqtt_publisher.py", line 15, in <module>
+    from mqtt_publisher import BrokerSettings, MqttPublisher
+  File "/mnt/data/pulse_update/health-watch-system-main/health_watch/mqtt_publisher.py", line 12, in <module>
+    import paho.mqtt.client as mqtt
+ModuleNotFoundError: No module named 'paho'
+
+
+----------------------------------------------------------------------
+Ran 90 tests in 0.552s
+
+FAILED (errors=1)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from config import DISPLAY_HEIGHT, DISPLAY_ROTATION, DISPLAY_WIDTH, DISPLAY_Y_OFFSET
+from config import DISPLAY_HEIGHT, DISPLAY_ROTATION, DISPLAY_WIDTH, DISPLAY_Y_OFFSET, DISPLAY_STRIP_ROWS
 
 
 BACKGROUND = (3, 10, 17)
@@ -86,22 +86,22 @@ def render_dashboard(steps, pulse, alert_state: str, now=None, alert_detail: str
     draw.ellipse((20, 66, 48, 94), outline=RED, width=2)
     draw.text((27, 67), "♥", font=FONT_TITLE, fill=RED)
     draw.text((57, 51), "NHỊP TIM", font=FONT_LABEL, fill=WHITE)
-    bpm = str(pulse.bpm) if pulse.bpm is not None else "--"
-    draw.text((55, 69), bpm, font=FONT_VALUE, fill=RED)
-    draw.text((113, 89), "BPM~", font=FONT_SMALL, fill=MUTED)
-    _pulse_trace(draw, pulse)
-    if not pulse.finger_present:
-        pulse_status = "Đặt tay"
-    elif len(pulse.ir_history) < pulse.sample_rate * 5:
-        pulse_status = "Lấy mẫu"
-    elif pulse.bpm is None:
-        pulse_status = "Chưa rõ"
+    state = getattr(pulse, "state", "result" if pulse.finger_present and pulse.bpm is not None
+                    else "measuring" if pulse.finger_present else "no_contact")
+    if state == "result":
+        draw.text((55, 69), str(pulse.bpm), font=FONT_VALUE, fill=RED)
+        draw.text((113, 89), "BPM~", font=FONT_SMALL, fill=MUTED)
+        _pulse_trace(draw, pulse)
+        draw.text((155, 99), "Đã đo xong", font=FONT_SMALL, fill=GREEN)
     else:
-        pulse_status = "Đang đo"
-    draw.text(
-        (155, 99), pulse_status,
-        font=FONT_SMALL, fill=GREEN if pulse.bpm is not None else MUTED,
-    )
+        title, detail = {
+            "no_contact": ("Chưa tiếp xúc", "Đặt ngón tay lên cảm biến"),
+            "measuring": ("Đang đo...", f"Giữ tay yên · {getattr(pulse, 'remaining_s', 0)} s"),
+            "retry": ("Tín hiệu chưa rõ", f"Đo lại · {getattr(pulse, 'remaining_s', 0)} s"),
+            "sensor_error": ("Lỗi MAX30102", "Đang chờ kết nối lại"),
+        }[state]
+        draw.text((55, 70), title, font=FONT_STATUS, fill=RED if state == "sensor_error" else CYAN)
+        draw.text((55, 94), detail, font=FONT_SMALL, fill=MUTED)
 
     draw.rounded_rectangle((9, 130, 230, 201), radius=10, fill=CARD, outline=CYAN, width=2)
     draw.ellipse((22, 154, 31, 161), fill=CYAN)
@@ -150,6 +150,8 @@ class Screen:
         dc = digitalio.DigitalInOut(board.D25)
         reset = digitalio.DigitalInOut(board.D24)
         # CE0 do /dev/spidev0.0 điều khiển, tránh giữ GPIO8 lần hai.
+        self._pending_image = None
+        self._next_y = 0
         self.display = st7789.ST7789(
             spi, cs=None, dc=dc, rst=reset,
             width=DISPLAY_WIDTH, height=DISPLAY_HEIGHT,
@@ -167,6 +169,29 @@ class Screen:
         _centered(draw, 98, title, FONT_TITLE, WHITE)
         _centered(draw, 131, detail, FONT_SMALL, MUTED)
         self._send(image)
+
+    @property
+    def pending(self):
+        return self._pending_image is not None
+
+    def queue_update(self, steps, pulse, alert_state: str, alert_detail: str | None = None):
+        # Xoay ảnh đầy đủ trước khi cắt, giữ offset 20 và chiều xoay 180° như cũ.
+        self._pending_image = render_dashboard(steps, pulse, alert_state,
+                                               alert_detail=alert_detail).rotate(DISPLAY_ROTATION)
+        self._next_y = 0
+
+    def flush_next(self) -> bool:
+        """Gửi một dải ảnh; vòng lặp chính sẽ quay lại đọc FIFO trước dải sau."""
+        if self._pending_image is None:
+            return False
+        y = self._next_y
+        end = min(y + DISPLAY_STRIP_ROWS, DISPLAY_HEIGHT)
+        strip = self._pending_image.crop((0, y, DISPLAY_WIDTH, end))
+        self.display.image(strip, x=0, y=y)
+        self._next_y = end
+        if end == DISPLAY_HEIGHT:
+            self._pending_image = None
+        return True
 
     def update(self, steps, pulse, alert_state: str, alert_detail: str | None = None) -> None:
         self._send(render_dashboard(steps, pulse, alert_state, alert_detail=alert_detail))
