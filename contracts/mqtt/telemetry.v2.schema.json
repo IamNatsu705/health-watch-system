@@ -49,6 +49,25 @@
         }
       ]
     },
+    "daily_totals": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["date", "source", "steps", "steps_ai", "steps_algorithm", "distance_m", "calories_kcal"],
+          "properties": {
+            "date": { "type": "string", "format": "date" },
+            "source": { "enum": ["ai", "algorithm"] },
+            "steps": { "type": "integer", "minimum": 0 },
+            "steps_ai": { "type": ["integer", "null"], "minimum": 0 },
+            "steps_algorithm": { "type": "integer", "minimum": 0 },
+            "distance_m": { "type": ["number", "null"], "minimum": 0 },
+            "calories_kcal": { "type": ["number", "null"], "minimum": 0 }
+          }
+        }
+      ]
+    },
     "logs": {
       "type": "array",
       "maxItems": 20,

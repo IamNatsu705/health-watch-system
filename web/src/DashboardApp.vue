@@ -8,29 +8,32 @@ import {
   enableNativeNotifications,
   notificationPermission,
   notificationsEnabled,
-  notifyActiveFall,
+  notifyActiveSafetyAlert,
   onAppResume,
 } from './nativeNotifications'
 
 const DEVICE_KEY = 'health-watch-device'
 const VIEW_KEY = 'health-watch-view'
 const WEEK_REFRESH_MS = 60000
-const REFRESH_MS = 4000
+const DAY_REFRESH_MS = 15000
+const REFRESH_MS = 15000
+const ALERT_REFRESH_MS = 2000
 const navigation = [
   { id: 'overview', label: 'Tổng quan', icon: 'overview' },
   { id: 'activity', label: 'Hoạt động', icon: 'activity' },
   { id: 'alerts', label: 'Cảnh báo', icon: 'alert' },
-  { id: 'logs', label: 'Nhật ký', icon: 'logs' },
   { id: 'profile', label: 'Hồ sơ', icon: 'user' },
 ]
 
-const activeView = ref(localStorage.getItem(VIEW_KEY) || 'overview')
+const storedView = localStorage.getItem(VIEW_KEY)
+const activeView = ref(navigation.some(item => item.id === storedView) ? storedView : 'overview')
 const devices = ref([])
 const selectedId = ref('')
 const latest = ref(null)
 const history = ref([])
 const events = ref([])
 const daily = ref([])
+const dailyError = ref('')
 const profile = ref(null)
 const profileFor = ref('')
 const profileForm = ref({ height_cm: '', weight_kg: '', step_length_m: '' })
@@ -46,19 +49,23 @@ const apiSaved = ref(false)
 const commandSending = ref(false)
 const commandMessage = ref('')
 const commandError = ref(false)
-const logFilter = ref('all')
 const notificationStatus = ref('unsupported')
 const notificationBusy = ref(false)
 const notificationMessage = ref('')
 const remoteAlert = ref({ known: false, buzzer_active: false, red_led_active: false, source: 'unknown', pending: false, pending_active: null })
 
 let refreshTimer
+let alertTimer
 let clockTimer
 let appStateHandle
 let refreshToken = 0
 let refreshRunning = false
 let refreshQueued = false
+let alertRunning = false
+let alertQueued = false
+let dataGeneration = 0
 let weekFetchedAt = 0
+let dayFetchedAt = 0
 let pendingAlert = null
 
 const eventLabels = {
@@ -69,7 +76,6 @@ const eventLabels = {
   sos_pressed: 'Người đeo đã nhấn nút SOS',
   sos_released: 'Người đeo đã thả nút SOS',
 }
-const logLevelLabels = { WARNING: 'Cảnh báo', ERROR: 'Lỗi', CRITICAL: 'Nghiêm trọng' }
 const imuLabels = {
   starting: 'Đang khởi động cảm biến chuyển động',
   error: 'Không đọc được cảm biến chuyển động',
@@ -120,6 +126,7 @@ function dayLabel(value) {
   return `${weekday} ${value.slice(8, 10)}/${value.slice(5, 7)}`
 }
 
+
 function friendlyError(exc, fallback) {
   const message = exc?.message || fallback
   return ({
@@ -139,8 +146,8 @@ const effectiveAge = computed(() => {
 })
 const isFresh = computed(() => Boolean(device.value?.online && effectiveAge.value !== null && effectiveAge.value < 30))
 const today = computed(() => (daily.value.length ? daily.value[daily.value.length - 1] : null))
+const hasPartialDays = computed(() => daily.value.some(day => day.sessions && day.complete === false))
 const weekMax = computed(() => Math.max(1, ...daily.value.map(day => day.steps || 0)))
-const modelLabel = computed(() => current.value?.step_model ? `${current.value.step_model.name} ${current.value.step_model.version}` : 'Chưa nạp mô hình')
 const imuProblem = computed(() => {
   const status = current.value?.imu_status
   return status && status !== 'ok' ? imuLabels[status] || status : ''
@@ -158,7 +165,7 @@ const stepSourceLabel = computed(() => {
   return 'Chưa có phiên vận động hôm nay'
 })
 const distanceBasisLabel = computed(() => {
-  if (!profile.value) return 'Cần hồ sơ chiều cao và cân nặng'
+  if (!profile.value) return today.value?.distance_m != null ? 'Đã tính trước khi xóa hồ sơ' : 'Cần hồ sơ chiều cao và cân nặng'
   const length = current.value?.step_length_m
   if (!length) return 'Đã lưu hồ sơ, đang chờ Pi đồng bộ'
   return `${length.toFixed(2)} m/bước · ${current.value.distance_method === 'measured' ? 'tự đo' : 'ước tính theo chiều cao'}`
@@ -185,27 +192,42 @@ const alertStateLabel = computed(() => {
   if (!remoteAlert.value.buzzer_active) return 'Còi và đèn đang tắt'
   return ({ remote: 'Đang bật từ xa', sos: 'SOS từ người đeo', fall: 'Báo động ngã' })[remoteAlert.value.source] || 'Cảnh báo đang bật'
 })
-const fallBanner = computed(() => {
+const activeSafetyAlert = computed(() => {
   const state = remoteAlert.value
-  if (!isFresh.value || !state.known || !state.red_led_active || state.source !== 'fall') return null
-  const event = events.value.find(item => item.event_type?.startsWith('fall_'))
-  const alarm = event?.event_type === 'fall_alarm' || state.buzzer_active
-  return alarm
-    ? { level: 'alarm', title: 'Cần kiểm tra người đeo ngay', text: 'Thiết bị đang báo động ngã và chưa nhận được xác nhận an toàn.' }
-    : { level: 'check', title: 'Thiết bị vừa phát hiện nguy cơ ngã', text: 'Đang chờ người đeo nhấn nút xác nhận an toàn trên thiết bị.' }
+  if (isFresh.value && state.known && state.red_led_active && state.source === 'sos') return {
+    level: 'alarm',
+    kind: 'sos',
+    eyebrow: 'SOS ĐANG BẬT',
+    title: 'Người đeo đang yêu cầu trợ giúp',
+    text: 'Nút SOS trên Pi đang được nhấn. Hãy liên hệ hoặc tới kiểm tra người đeo ngay.',
+    reportedAt: state.reported_at,
+  }
+  if (isFresh.value && state.known && state.red_led_active && state.source === 'fall') {
+    const event = events.value.find(item => item.event_type?.startsWith('fall_'))
+    const alarm = event?.event_type === 'fall_alarm' || state.buzzer_active
+    return alarm
+      ? { level: 'alarm', kind: 'fall', eyebrow: 'BÁO ĐỘNG NGÃ', title: 'Cần kiểm tra người đeo ngay', text: 'Thiết bị đang báo động ngã và chưa nhận được xác nhận an toàn.', reportedAt: state.reported_at }
+      : { level: 'check', kind: 'fall', eyebrow: 'NGUY CƠ NGÃ', title: 'Thiết bị vừa phát hiện nguy cơ ngã', text: 'Đang chờ người đeo nhấn nút xác nhận an toàn trên thiết bị.', reportedAt: state.reported_at }
+  }
+  const pressed = events.value.find(item => item.event_type === 'sos_pressed')
+  const pressedAt = Date.parse(pressed?.occurred_at || '')
+  if (!pressed || !Number.isFinite(pressedAt) || now.value - pressedAt > 60000 || pressedAt - now.value > 5000) return null
+  const released = events.value.some(item => item.event_type === 'sos_released' && Date.parse(item.occurred_at || '') >= pressedAt)
+  return {
+    level: 'check', kind: 'sos', eyebrow: 'SOS VỪA KÍCH HOẠT',
+    title: 'Người đeo vừa nhấn nút SOS',
+    text: released ? 'Nút đã được thả. Hãy liên hệ để xác nhận người đeo an toàn.' : 'Hãy liên hệ hoặc tới kiểm tra người đeo ngay.',
+    reportedAt: pressed.occurred_at,
+  }
 })
 const systemStatus = computed(() => {
   if (error.value && !current.value) return { tone: 'danger', title: 'Không kết nối được máy chủ', detail: error.value }
   if (!current.value) return { tone: 'neutral', title: 'Chưa có dữ liệu thiết bị', detail: 'Kiểm tra nguồn điện và kết nối mạng của Raspberry Pi.' }
   if (!isFresh.value) return { tone: 'warning', title: 'Thiết bị đang offline', detail: `Lần cuối nhận dữ liệu ${ageLabel(effectiveAge.value)}.` }
+  if (activeSafetyAlert.value) return { tone: 'danger', title: activeSafetyAlert.value.eyebrow, detail: 'Cảnh báo đang hoạt động trên thiết bị.' }
   if (imuProblem.value) return { tone: 'warning', title: 'Cảm biến cần chú ý', detail: imuProblem.value }
   return { tone: 'good', title: 'Hệ thống hoạt động bình thường', detail: walkingLabel.value }
 })
-const operationalLogs = computed(() => history.value
-  .flatMap(sample => (sample.logs || []).map((entry, index) => ({ ...entry, id: `${sample.boot_id}-${sample.sequence}-${index}-${entry.occurred_at || ''}`, sample_received_at: sample.received_at })))
-  .sort((a, b) => new Date(b.occurred_at || b.sample_received_at) - new Date(a.occurred_at || a.sample_received_at)))
-const filteredLogs = computed(() => operationalLogs.value.filter(item => logFilter.value === 'all' || item.level === logFilter.value))
-const logCounts = computed(() => operationalLogs.value.reduce((result, item) => ({ ...result, [item.level]: (result[item.level] || 0) + 1 }), {}))
 const notificationEnabled = computed(() => notificationsEnabled() && notificationStatus.value === 'granted')
 
 function clearDeviceData() {
@@ -214,8 +236,42 @@ function clearDeviceData() {
   history.value = []
   events.value = []
   daily.value = []
+  dailyError.value = ''
   weekFetchedAt = 0
+  dayFetchedAt = 0
   remoteAlert.value = { known: false, buzzer_active: false, red_led_active: false, source: 'unknown', pending: false }
+}
+
+function mergeLatestDailyTotals(snapshot) {
+  if (!snapshot || typeof snapshot.date !== 'string') return
+  const steps = Number(snapshot.steps)
+  const distance = Number(snapshot.distance_m)
+  const calories = Number(snapshot.calories_kcal)
+  if (!Number.isInteger(steps) || steps < 0 || !Number.isFinite(distance) || distance < 0
+      || !Number.isFinite(calories) || calories < 0) return
+
+  const rows = daily.value.slice()
+  const existingIndex = rows.findIndex(row => row.date === snapshot.date)
+  const existing = existingIndex >= 0 ? rows[existingIndex] : null
+  const row = {
+    ...existing,
+    date: snapshot.date,
+    steps,
+    source: snapshot.source || null,
+    steps_ai: snapshot.steps_ai == null ? null : Number(snapshot.steps_ai),
+    steps_algorithm: snapshot.steps_algorithm == null ? null : Number(snapshot.steps_algorithm),
+    distance_m: distance,
+    calories_kcal: calories,
+    sessions: existing?.sessions || 1,
+    complete: true,
+  }
+  if (existingIndex >= 0) rows[existingIndex] = row
+  else {
+    rows.push(row)
+    rows.sort((left, right) => left.date.localeCompare(right.date))
+    if (rows.length > 7) rows.splice(0, rows.length - 7)
+  }
+  daily.value = rows
 }
 
 async function loadProfile(id) {
@@ -226,32 +282,30 @@ async function loadProfile(id) {
   profileForm.value = { height_cm: response.profile?.height_cm ?? '', weight_kg: response.profile?.weight_kg ?? '', step_length_m: response.profile?.step_length_m ?? '' }
 }
 
-async function checkNativeFall(id, state, recentEvents) {
+async function checkNativeSafetyAlert(id, state, recentEvents) {
   if (!isNativeApp) return
-  const event = recentEvents.find(item => ['fall_detected', 'fall_alarm'].includes(item.event_type))
-  try { await notifyActiveFall({ deviceId: id, state, event }) }
+  const event = recentEvents.find(item => ['fall_detected', 'fall_alarm', 'sos_pressed'].includes(item.event_type))
+  try { await notifyActiveSafetyAlert({ deviceId: id, state, event }) }
   catch (exc) { notificationMessage.value = `Không tạo được thông báo: ${exc.message}` }
 }
 
-async function refresh() {
-  if (refreshRunning) { refreshQueued = true; return }
-  refreshRunning = true
-  const token = ++refreshToken
+async function refreshAlert() {
+  if (alertRunning) { alertQueued = true; return }
+  const id = selectedId.value
+  if (!id) return
+  alertRunning = true
+  const generation = dataGeneration
   try {
-    const list = await api.devices()
-    if (token !== refreshToken) return
-    devices.value = list
-    if (!list.some(item => item.id === selectedId.value)) {
-      const remembered = localStorage.getItem(DEVICE_KEY)
-      selectedId.value = list.find(item => item.id === remembered)?.id || list[0]?.id || ''
-      clearDeviceData()
+    const [latestResult, eventsResult] = await Promise.allSettled([api.latest(id), api.events(id)])
+    if (generation !== dataGeneration || id !== selectedId.value) return
+    if (eventsResult.status === 'fulfilled') events.value = eventsResult.value
+    if (latestResult.status === 'rejected') {
+      error.value = friendlyError(latestResult.reason, 'Không kết nối được API')
+      return
     }
-    const id = selectedId.value
-    if (!id) { clearDeviceData(); error.value = ''; return }
-    const needWeek = !daily.value.length || Date.now() - weekFetchedAt > WEEK_REFRESH_MS
-    const [last, samples, recentEvents, days] = await Promise.all([api.latest(id), api.history(id), api.events(id), api.dailySteps(id, needWeek ? 7 : 1)])
-    if (token !== refreshToken || id !== selectedId.value) return
+    const last = latestResult.value
     latest.value = last
+    mergeLatestDailyTotals(last.telemetry?.daily_totals)
     const reportedAlert = last.remote_alert || { known: false, buzzer_active: false, pending: false }
     if (pendingAlert?.deviceId === id) {
       if (reportedAlert.known && Boolean(reportedAlert.buzzer_active) === pendingAlert.active) {
@@ -267,25 +321,72 @@ async function refresh() {
       }
     }
     remoteAlert.value = reportedAlert
-    history.value = samples
-    events.value = recentEvents
-    if (needWeek) { daily.value = days.days; weekFetchedAt = Date.now() }
-    else {
-      const todayRow = days.days[0]
-      const week = daily.value.slice()
-      if (todayRow && week[week.length - 1]?.date === todayRow.date) week[week.length - 1] = todayRow
-      else if (todayRow) { week.push(todayRow); week.shift() }
-      daily.value = week
-    }
-    if (profileFor.value !== id) {
-      try { await loadProfile(id) }
-      catch (exc) { profileError.value = true; profileMessage.value = `Không tải được hồ sơ: ${friendlyError(exc, 'lỗi API')}` }
-    }
     updatedAt.value = new Date()
     now.value = Date.now()
     error.value = ''
+    loading.value = false
     if (last.device?.online && last.telemetry?.fresh) {
-      void checkNativeFall(id, remoteAlert.value, recentEvents)
+      void checkNativeSafetyAlert(id, reportedAlert, events.value)
+    }
+  } catch (exc) {
+    if (generation === dataGeneration) error.value = friendlyError(exc, 'Không kết nối được API')
+  } finally {
+    alertRunning = false
+    if (alertQueued) { alertQueued = false; void refreshAlert() }
+  }
+}
+
+async function refresh() {
+  if (refreshRunning) { refreshQueued = true; return }
+  refreshRunning = true
+  const token = ++refreshToken
+  try {
+    const list = await api.devices()
+    if (token !== refreshToken) return
+    devices.value = list
+    if (!list.some(item => item.id === selectedId.value)) {
+      const remembered = localStorage.getItem(DEVICE_KEY)
+      selectedId.value = list.find(item => item.id === remembered)?.id || list[0]?.id || ''
+      dataGeneration++
+      clearDeviceData()
+    }
+    const id = selectedId.value
+    if (!id) { clearDeviceData(); error.value = ''; return }
+    void refreshAlert()
+    if (profileFor.value !== id) {
+      void loadProfile(id).catch(exc => {
+        if (id === selectedId.value) {
+          profileError.value = true
+          profileMessage.value = `Không tải được hồ sơ: ${friendlyError(exc, 'lỗi API')}`
+        }
+      })
+    }
+
+    const needWeek = !weekFetchedAt || Date.now() - weekFetchedAt > WEEK_REFRESH_MS
+    const needDay = needWeek || Date.now() - dayFetchedAt > DAY_REFRESH_MS
+    const [historyResult, daysResult] = await Promise.allSettled([
+      api.history(id),
+      needDay ? api.dailySteps(id, needWeek ? 7 : 1) : Promise.resolve(null),
+    ])
+    if (token !== refreshToken || id !== selectedId.value) return
+    if (historyResult.status === 'fulfilled') history.value = historyResult.value
+    if (daysResult.status === 'fulfilled' && daysResult.value) {
+      dailyError.value = ''
+      const days = daysResult.value
+      dayFetchedAt = Date.now()
+      if (needWeek) { daily.value = days.days; weekFetchedAt = dayFetchedAt }
+      else {
+        const todayRow = days.days[0]
+        const week = daily.value.slice()
+        if (todayRow && week[week.length - 1]?.date === todayRow.date) week[week.length - 1] = todayRow
+        else if (todayRow) { week.push(todayRow); week.shift() }
+        daily.value = week
+      }
+      mergeLatestDailyTotals(latest.value?.telemetry?.daily_totals)
+    } else if (daysResult.status === 'rejected') {
+      dailyError.value = `Không tải được tổng hợp theo ngày (${friendlyError(daysResult.reason, 'lỗi API')}). Số liệu phiên vẫn được giữ.`
+      dayFetchedAt = Date.now()
+      if (needWeek) weekFetchedAt = dayFetchedAt
     }
   } catch (exc) {
     if (token === refreshToken) error.value = friendlyError(exc, 'Không kết nối được API')
@@ -298,6 +399,8 @@ async function refresh() {
 
 function selectDevice(event) {
   selectedId.value = event.target.value
+  dataGeneration++
+  refreshToken++
   localStorage.setItem(DEVICE_KEY, selectedId.value)
   commandMessage.value = ''
   profileMessage.value = ''
@@ -306,6 +409,7 @@ function selectDevice(event) {
   clearDeviceData()
   logActivity('device_select', selectedId.value)
   loading.value = true
+  void refreshAlert()
   void refresh()
 }
 const optionalNumber = value => value === '' || value === null || value === undefined ? null : Number(value)
@@ -343,6 +447,8 @@ async function clearProfile() {
 
 function saveApiAddress() {
   setApiBase(apiAddress.value)
+  dataGeneration++
+  refreshToken++
   apiAddress.value = getApiBase()
   apiSaved.value = true
   selectedId.value = ''
@@ -378,7 +484,7 @@ async function toggleNotifications() {
     if (notificationsEnabled()) { disableNativeNotifications(); notificationMessage.value = 'Đã tắt cảnh báo native trong ứng dụng.' }
     else {
       notificationStatus.value = await enableNativeNotifications()
-      notificationMessage.value = notificationStatus.value === 'granted' ? 'Đã bật thông báo ưu tiên cao cho cảnh báo ngã.' : 'Android chưa cấp quyền. Hãy bật quyền trong Cài đặt ứng dụng.'
+      notificationMessage.value = notificationStatus.value === 'granted' ? 'Đã bật thông báo ưu tiên cao cho cảnh báo ngã và SOS.' : 'Android chưa cấp quyền. Hãy bật quyền trong Cài đặt ứng dụng.'
     }
     notificationStatus.value = await notificationPermission()
   } catch (exc) { notificationMessage.value = `Không thay đổi được quyền thông báo: ${exc.message}` }
@@ -388,18 +494,19 @@ async function toggleNotifications() {
 onMounted(async () => {
   logActivity('dashboard_view')
   void refresh()
-  refreshTimer = setInterval(refresh, REFRESH_MS)
+  refreshTimer = setInterval(() => { if (!refreshRunning) void refresh() }, REFRESH_MS)
+  alertTimer = setInterval(() => { if (!alertRunning) void refreshAlert() }, ALERT_REFRESH_MS)
   clockTimer = setInterval(() => { now.value = Date.now() }, 1000)
   if (isNativeApp) {
     try {
       notificationStatus.value = await notificationPermission()
-      appStateHandle = await onAppResume(() => void refresh())
+      appStateHandle = await onAppResume(() => { void refreshAlert(); void refresh() })
     } catch (exc) {
       notificationMessage.value = `Không kiểm tra được quyền thông báo: ${exc.message}`
     }
   }
 })
-onUnmounted(() => { clearInterval(refreshTimer); clearInterval(clockTimer); appStateHandle?.remove() })
+onUnmounted(() => { clearInterval(refreshTimer); clearInterval(alertTimer); clearInterval(clockTimer); appStateHandle?.remove() })
 </script>
 
 <template>
@@ -418,28 +525,32 @@ onUnmounted(() => { clearInterval(refreshTimer); clearInterval(clockTimer); appS
         <label class="device-select"><span><AppIcon name="watch" :size="16" /> Thiết bị</span><select :value="selectedId" @change="selectDevice"><option v-if="!devices.length" value="">Chưa có thiết bị</option><option v-for="item in devices" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
       </section>
 
+      <section v-if="activeSafetyAlert" class="urgent-banner" :class="activeSafetyAlert.level" role="alert" aria-live="assertive"><span class="urgent-icon"><AppIcon name="alert" :size="30" /></span><div class="urgent-copy"><span class="urgent-eyebrow">{{ activeSafetyAlert.eyebrow }}<span v-if="activeSafetyAlert.reportedAt"> · {{ timeLabel(activeSafetyAlert.reportedAt, false) }}</span></span><strong>{{ activeSafetyAlert.title }}</strong><p>{{ activeSafetyAlert.text }}</p></div><button type="button" @click="setView('alerts')">Xem và xử lý <AppIcon name="chevron" :size="17" /></button></section>
       <section class="system-strip" :class="systemStatus.tone" aria-live="polite"><span class="status-indicator"><i></i></span><div><strong>{{ systemStatus.title }}</strong><span>{{ systemStatus.detail }}</span></div><span v-if="current" class="system-meta">Nhận lúc {{ timeLabel(current.received_at) }}</span></section>
-      <section v-if="fallBanner" class="urgent-banner" :class="fallBanner.level" role="alert"><span class="urgent-icon"><AppIcon name="alert" :size="26" /></span><div><strong>{{ fallBanner.title }}</strong><p>{{ fallBanner.text }}</p></div><button type="button" @click="setView('alerts')">Xem cảnh báo <AppIcon name="chevron" :size="16" /></button></section>
       <div v-if="error && current" class="inline-notice warning"><AppIcon name="info" :size="18" /> Mất kết nối API: đang giữ số liệu gần nhất. {{ error }}</div>
       <div v-else-if="loading && !current" class="loading-card"><span class="spinner"></span><strong>Đang kết nối hệ thống…</strong></div>
+
+      <div v-if="dailyError && ['overview', 'activity'].includes(activeView)" class="inline-notice warning" role="status"><AppIcon name="info" :size="18" /> {{ dailyError }}</div>
+      <div v-if="hasPartialDays && ['overview', 'activity'].includes(activeView)" class="inline-notice warning" role="status"><AppIcon name="info" :size="18" /> Một số ngày thiếu mốc dữ liệu để tính đủ mọi phiên. Số hiển thị có thể thấp hơn thực tế; bản tin gốc vẫn còn trên cloud.</div>
+      <div v-if="today?.source === 'ai' && today.steps_algorithm > today.steps && ['overview', 'activity'].includes(activeView)" class="inline-notice" role="note"><AppIcon name="info" :size="18" /> Hôm nay thuật toán ghi nhận {{ today.steps_algorithm.toLocaleString('vi-VN') }} bước thô; AI xác nhận {{ today.steps.toLocaleString('vi-VN') }} bước đi bộ. Hai số được giữ riêng để bạn đối chiếu.</div>
 
       <template v-if="activeView === 'overview'">
         <section class="hero-grid">
           <article class="vital-card heart-vital"><div class="card-top"><span class="metric-symbol heart"><AppIcon name="heart" :size="20" /></span><span>Nhịp tim hiện tại</span><i :class="{ live: current?.finger_present && isFresh }"></i></div><div class="primary-value"><strong>{{ isFresh && current?.heart_rate_bpm != null ? current.heart_rate_bpm : '--' }}</strong><span>BPM</span></div><p>{{ current?.finger_present && isFresh ? 'Đang nhận tín hiệu từ ngón tay' : 'Đặt ngón tay lên cảm biến để đo' }}</p><svg class="sparkline" viewBox="0 0 100 52" preserveAspectRatio="none" aria-label="Xu hướng nhịp tim gần đây"><path d="M0 49H100" /><polyline v-if="heartPoints" :points="heartPoints" /></svg></article>
           <article class="vital-card"><div class="card-top"><span class="metric-symbol steps"><AppIcon name="steps" :size="20" /></span><span>Bước chân hôm nay</span></div><div class="primary-value"><strong>{{ today?.sessions ? today.steps.toLocaleString('vi-VN') : '--' }}</strong><span>bước</span></div><p>{{ stepSourceLabel }}</p><span class="live-chip" :class="{ active: current?.walking && isFresh }">{{ walkingLabel }}</span></article>
-          <article class="vital-card compact-vital"><div class="card-top"><span class="metric-symbol route"><AppIcon name="route" :size="20" /></span><span>Quãng đường</span></div><div class="primary-value small"><strong>{{ profile && today?.sessions && today?.distance_m != null ? (today.distance_m / 1000).toFixed(2) : '--' }}</strong><span>km</span></div><p>{{ distanceBasisLabel }}</p></article>
-          <article class="vital-card compact-vital"><div class="card-top"><span class="metric-symbol flame"><AppIcon name="flame" :size="20" /></span><span>Năng lượng</span></div><div class="primary-value small"><strong>{{ profile && today?.sessions && today?.calories_kcal != null ? Math.round(today.calories_kcal) : '--' }}</strong><span>kcal</span></div><p>{{ profile ? 'Ước tính theo cân nặng và vận động' : 'Thêm hồ sơ để bắt đầu ước tính' }}</p></article>
+          <article class="vital-card compact-vital"><div class="card-top"><span class="metric-symbol route"><AppIcon name="route" :size="20" /></span><span>Quãng đường</span></div><div class="primary-value small"><strong>{{ today?.sessions && today?.distance_m != null ? (today.distance_m / 1000).toFixed(2) : '--' }}</strong><span>km</span></div><p>{{ distanceBasisLabel }}</p></article>
+          <article class="vital-card compact-vital"><div class="card-top"><span class="metric-symbol flame"><AppIcon name="flame" :size="20" /></span><span>Năng lượng</span></div><div class="primary-value small"><strong>{{ today?.sessions && today?.calories_kcal != null ? Math.round(today.calories_kcal) : '--' }}</strong><span>kcal</span></div><p>{{ profile || today?.calories_kcal != null ? 'Ước tính theo cân nặng và vận động' : 'Thêm hồ sơ để bắt đầu ước tính' }}</p></article>
         </section>
         <section class="overview-lower">
           <article class="panel week-panel"><div class="panel-heading"><div><span class="section-kicker">7 ngày gần nhất</span><h2>Hoạt động mỗi ngày</h2></div><button type="button" class="text-button" @click="setView('activity')">Xem chi tiết <AppIcon name="chevron" :size="15" /></button></div><div v-if="daily.length" class="mini-week-chart"><div v-for="day in daily" :key="day.date" class="mini-bar"><span class="bar-number">{{ day.sessions ? day.steps.toLocaleString('vi-VN') : '—' }}</span><span class="bar-track"><i :style="{ height: `${Math.max(day.steps ? 5 : 0, Math.round(day.steps / weekMax * 100))}%` }"></i></span><span>{{ dayLabel(day.date) }}</span></div></div><p v-else class="empty-state">Chưa có dữ liệu hoạt động trong tuần.</p></article>
-          <article class="panel action-panel"><div class="panel-heading"><div><span class="section-kicker">Trạng thái</span><h2>Cảnh báo thiết bị</h2></div><span class="round-status" :class="{ active: remoteAlert.buzzer_active }"><i></i></span></div><div class="alert-summary"><span class="alert-summary-icon"><AppIcon name="bell" :size="24" /></span><div><strong>{{ alertStateLabel }}</strong><p>Trạng thái được chính Raspberry Pi xác nhận qua MQTT.</p></div></div><button type="button" class="primary-button full" @click="setView('alerts')">Mở trung tâm cảnh báo</button></article>
+          <article class="panel action-panel" :class="{ 'has-urgent-alert': activeSafetyAlert }"><div class="panel-heading"><div><span class="section-kicker">Trạng thái</span><h2>Cảnh báo thiết bị</h2></div><span class="round-status" :class="{ active: remoteAlert.buzzer_active }"><i></i></span></div><div class="alert-summary"><span class="alert-summary-icon"><AppIcon name="bell" :size="24" /></span><div><strong>{{ alertStateLabel }}</strong><p>Trạng thái được chính Raspberry Pi xác nhận qua MQTT.</p></div></div><button type="button" class="primary-button full" @click="setView('alerts')">{{ activeSafetyAlert ? 'Xem cảnh báo ngay' : 'Mở trung tâm cảnh báo' }}</button></article>
         </section>
         <section class="quick-health"><div><AppIcon name="shield" :size="20" /><span><strong>Dữ liệu mới</strong>{{ isFresh ? 'Đang đồng bộ trực tiếp' : 'Đang hiển thị lần đo cuối' }}</span></div><div><AppIcon name="activity" :size="20" /><span><strong>Cảm biến chuyển động</strong>{{ current?.imu_status === 'ok' ? 'Hoạt động bình thường' : (imuProblem || 'Chưa có trạng thái') }}</span></div><div><AppIcon name="user" :size="20" /><span><strong>Hồ sơ người đeo</strong>{{ profile ? 'Đã lưu' : 'Chưa thiết lập' }}</span></div></section>
       </template>
 
       <template v-else-if="activeView === 'activity'">
         <section class="page-heading"><div><span class="section-kicker">Phân tích vận động</span><h2>Xu hướng hoạt động</h2><p>Theo dõi bước chân, quãng đường và năng lượng theo ngày.</p></div></section>
-        <section class="activity-summary"><div><span>Hôm nay</span><strong>{{ today?.sessions ? today.steps.toLocaleString('vi-VN') : '—' }}</strong><small>bước</small></div><div><span>Quãng đường</span><strong>{{ profile && today?.sessions && today?.distance_m != null ? (today.distance_m / 1000).toFixed(2) : '—' }}</strong><small>km</small></div><div><span>Năng lượng</span><strong>{{ profile && today?.sessions && today?.calories_kcal != null ? Math.round(today.calories_kcal) : '—' }}</strong><small>kcal</small></div><div><span>Nhịp đi hiện tại</span><strong>{{ isFresh && current?.cadence_spm ? Math.round(current.cadence_spm) : '—' }}</strong><small>bước/phút</small></div></section>
+        <section class="activity-summary"><div><span>Hôm nay</span><strong>{{ today?.sessions ? today.steps.toLocaleString('vi-VN') : '—' }}</strong><small>bước</small></div><div><span>Quãng đường</span><strong>{{ today?.sessions && today?.distance_m != null ? (today.distance_m / 1000).toFixed(2) : '—' }}</strong><small>km</small></div><div><span>Năng lượng</span><strong>{{ today?.sessions && today?.calories_kcal != null ? Math.round(today.calories_kcal) : '—' }}</strong><small>kcal</small></div><div><span>Nhịp đi hiện tại</span><strong>{{ isFresh && current?.cadence_spm ? Math.round(current.cadence_spm) : '—' }}</strong><small>bước/phút</small></div></section>
         <article class="panel full-panel"><div class="panel-heading"><div><span class="section-kicker">Bảy ngày</span><h2>Bước chân theo ngày</h2></div><span class="data-source">{{ stepSourceLabel }}</span></div><div v-if="daily.length" class="large-week-chart"><div v-for="day in daily" :key="day.date" class="large-bar"><span class="bar-number">{{ day.sessions ? day.steps.toLocaleString('vi-VN') : '—' }}</span><span class="bar-track"><i :class="day.source" :style="{ height: `${Math.max(day.steps ? 4 : 0, Math.round(day.steps / weekMax * 100))}%` }"></i></span><span>{{ dayLabel(day.date) }}</span></div></div><p v-else class="empty-state">Chưa có dữ liệu hoạt động.</p></article>
         <StepComparison :daily="daily" :history="history" :current="current" :fresh="isFresh" />
       </template>
@@ -447,18 +558,10 @@ onUnmounted(() => { clearInterval(refreshTimer); clearInterval(clockTimer); appS
       <template v-else-if="activeView === 'alerts'">
         <section class="page-heading"><div><span class="section-kicker">An toàn người đeo</span><h2>Trung tâm cảnh báo</h2><p>Kiểm tra trạng thái, thử còi từ xa và theo dõi sự kiện ngã hoặc SOS.</p></div></section>
         <section class="alerts-layout">
-          <article class="panel alert-control-panel"><div class="alert-visual" :class="{ active: remoteAlert.buzzer_active || remoteAlert.red_led_active }"><span><AppIcon name="bell" :size="34" /></span><i></i></div><div class="alert-control-copy"><span class="section-kicker">Còi và đèn đỏ</span><h2>{{ alertStateLabel }}</h2><p>Bật thử cảnh báo trong 10 giây. Lệnh chỉ được gửi khi thiết bị đang trực tuyến.</p></div><button type="button" role="switch" class="control-switch" :class="{ on: alertToggleOn }" :aria-checked="alertToggleOn" :disabled="!canToggleAlert || commandSending" @click="toggleRemoteAlert"><span><i></i></span><strong>{{ commandSending ? 'Đang gửi…' : (alertToggleOn ? 'Tắt cảnh báo' : 'Bật thử 10 giây') }}</strong></button><small v-if="commandMessage" :class="{ error: commandError }">{{ commandMessage }}</small><small v-else-if="alertLockedReason" class="error">{{ alertLockedReason }}</small></article>
-          <article v-if="isNativeApp" class="panel notification-panel"><div class="notification-icon"><AppIcon name="bell" :size="24" /></div><div><span class="section-kicker">Android native</span><h2>Thông báo cảnh báo ngã</h2><p>Hiển thị thông báo ưu tiên cao khi ứng dụng đang mở và nhận trạng thái ngã từ thiết bị.</p></div><button type="button" class="secondary-button" :disabled="notificationBusy" @click="toggleNotifications">{{ notificationEnabled ? 'Đang bật · Tắt' : 'Bật thông báo' }}</button><small v-if="notificationMessage">{{ notificationMessage }}</small><small v-else>Quyền Android: {{ notificationStatus === 'granted' ? 'đã cấp' : 'chưa cấp' }}. Cảnh báo khi ứng dụng đóng cần dịch vụ push phía server.</small></article>
-          <article class="panel timeline-panel"><div class="panel-heading"><div><span class="section-kicker">Sự kiện gần đây</span><h2>Ngã và SOS trong phiên này</h2></div><span class="count-badge">{{ events.length }}</span></div><ol v-if="events.length" class="event-timeline"><li v-for="item in events" :key="item.event_id" :class="item.event_type"><span class="timeline-dot"><AppIcon :name="item.event_type.includes('cancel') || item.event_type.includes('acknowledged') || item.event_type.includes('released') ? 'check' : 'alert'" :size="15" /></span><div><strong>{{ eventLabels[item.event_type] || item.event_type }}</strong><time>{{ timeLabel(item.occurred_at || item.received_at) }}</time></div></li></ol><div v-else class="empty-block"><span><AppIcon name="shield" :size="28" /></span><strong>Chưa có sự kiện trong phiên này</strong><p>Sự kiện ngã hoặc SOS sẽ xuất hiện tại đây sau khi Pi gửi dữ liệu mới.</p></div></article>
+          <article class="panel alert-control-panel" :class="{ 'has-urgent-alert': activeSafetyAlert }"><div class="alert-visual" :class="{ active: remoteAlert.buzzer_active || remoteAlert.red_led_active }"><span><AppIcon name="bell" :size="34" /></span><i></i></div><div class="alert-control-copy"><span class="section-kicker">Còi và đèn đỏ</span><h2>{{ alertStateLabel }}</h2><p>{{ activeSafetyAlert?.kind === 'sos' && activeSafetyAlert.level === 'check' ? 'SOS vừa được kích hoạt. Hãy xác nhận người đeo an toàn.' : activeSafetyAlert ? 'Hãy kiểm tra người đeo. Cảnh báo ngã/SOS phải được xác nhận trên thiết bị.' : 'Bật thử cảnh báo trong 10 giây khi thiết bị đang trực tuyến.' }}</p></div><button type="button" role="switch" class="control-switch" :class="{ on: alertToggleOn }" :aria-checked="alertToggleOn" :disabled="!canToggleAlert || commandSending" @click="toggleRemoteAlert"><span><i></i></span><strong>{{ commandSending ? 'Đang gửi…' : (alertToggleOn ? 'Tắt cảnh báo' : 'Bật thử 10 giây') }}</strong></button><small v-if="commandMessage" :class="{ error: commandError }">{{ commandMessage }}</small><small v-else-if="alertLockedReason" class="error">{{ alertLockedReason }}</small></article>
+          <article v-if="isNativeApp" class="panel notification-panel"><div class="notification-icon"><AppIcon name="bell" :size="24" /></div><div><span class="section-kicker">Android native</span><h2>Thông báo ngã và SOS</h2><p>Thông báo ưu tiên cao, có âm báo và rung khi ứng dụng đang mở và nhận cảnh báo từ thiết bị.</p></div><button type="button" class="secondary-button" :disabled="notificationBusy" @click="toggleNotifications">{{ notificationEnabled ? 'Đang bật · Tắt' : 'Bật thông báo' }}</button><small v-if="notificationMessage">{{ notificationMessage }}</small><small v-else>Quyền Android: {{ notificationStatus === 'granted' ? 'đã cấp' : 'chưa cấp' }}. Cảnh báo khi ứng dụng đóng cần dịch vụ push phía server.</small></article>
+          <article class="panel timeline-panel"><div class="panel-heading"><div><span class="section-kicker">Sự kiện gần đây</span><h2>Ngã và SOS trong phiên này</h2></div><span class="count-badge">{{ events.length }}</span></div><ol v-if="events.length" class="event-timeline"><li v-for="item in events" :key="item.event_id" :class="[item.event_type, { 'latest-event': item === events[0] }]"><span class="timeline-dot"><AppIcon :name="item.event_type.includes('cancel') || item.event_type.includes('acknowledged') || item.event_type.includes('released') ? 'check' : 'alert'" :size="15" /></span><div><strong>{{ eventLabels[item.event_type] || item.event_type }}</strong><time>{{ timeLabel(item.occurred_at || item.received_at) }}</time></div></li></ol><div v-else class="empty-block"><span><AppIcon name="shield" :size="28" /></span><strong>Chưa có sự kiện trong phiên này</strong><p>Sự kiện ngã hoặc SOS sẽ xuất hiện tại đây sau khi Pi gửi dữ liệu mới.</p></div></article>
           <aside class="safety-note"><AppIcon name="info" :size="20" /><p><strong>Hướng dẫn xử lý:</strong> Khi có báo động ngã, hãy liên hệ hoặc tới kiểm tra người đeo. Hệ thống hỗ trợ theo dõi và có thể báo nhầm; không thay thế thiết bị y tế hay dịch vụ cấp cứu.</p></aside>
-        </section>
-      </template>
-
-      <template v-else-if="activeView === 'logs'">
-        <section class="page-heading"><div><span class="section-kicker">Vận hành hệ thống</span><h2>Nhật ký và thiết bị</h2><p>Thông tin cần thiết để kiểm tra kết nối và lỗi cảm biến.</p></div></section>
-        <section class="diagnostic-grid">
-          <article class="panel device-details"><div class="panel-heading"><div><span class="section-kicker">Raspberry Pi</span><h2>Chi tiết thiết bị</h2></div><span class="round-status" :class="{ active: isFresh }"><i></i></span></div><dl><div><dt>Trạng thái</dt><dd>{{ isFresh ? 'Trực tuyến' : 'Offline' }}</dd></div><div><dt>Dữ liệu gần nhất</dt><dd>{{ timeLabel(current?.received_at) }}</dd></div><div><dt>Firmware</dt><dd>{{ current?.firmware_version || device?.firmware_version || '—' }}</dd></div><div><dt>MPU6050</dt><dd>{{ current?.imu_status || '—' }}</dd></div><div><dt>Mô hình bước chân</dt><dd>{{ modelLabel }}</dd></div><div><dt>Đồng hồ Pi</dt><dd>{{ current?.clock_synced === true ? 'Đã đồng bộ NTP' : (current?.clock_synced === false ? 'Chưa đồng bộ' : '—') }}</dd></div><div><dt>Phiên khởi động</dt><dd><code>{{ current?.boot_id?.slice(0, 12) || '—' }}</code></dd></div><div><dt>Số thứ tự mẫu</dt><dd>{{ current?.sequence ?? '—' }}</dd></div></dl></article>
-          <article class="panel log-panel"><div class="panel-heading log-heading"><div><span class="section-kicker">Warning trở lên</span><h2>Log gần đây</h2></div><span class="count-badge">{{ operationalLogs.length }}</span></div><div class="filter-chips"><button v-for="filter in ['all', 'WARNING', 'ERROR', 'CRITICAL']" :key="filter" type="button" :class="{ active: logFilter === filter }" @click="logFilter = filter">{{ filter === 'all' ? 'Tất cả' : logLevelLabels[filter] }}<span v-if="filter !== 'all'">{{ logCounts[filter] || 0 }}</span></button></div><ul v-if="filteredLogs.length" class="log-list"><li v-for="item in filteredLogs" :key="item.id" :class="item.level?.toLowerCase()"><span class="log-level">{{ logLevelLabels[item.level] || item.level }}</span><div><strong>{{ item.message }}</strong><p>{{ item.component || 'health_watch' }}<template v-if="item.operation"> · {{ item.operation }}</template></p></div><time>{{ timeLabel(item.occurred_at || item.sample_received_at) }}</time></li></ul><div v-else class="empty-block compact"><span><AppIcon name="check" :size="24" /></span><strong>Không có log phù hợp</strong><p>Thiết bị chưa gửi cảnh báo hoặc lỗi trong vùng lịch sử hiện tại.</p></div></article>
         </section>
       </template>
 
@@ -474,6 +577,6 @@ onUnmounted(() => { clearInterval(refreshTimer); clearInterval(clockTimer); appS
       <footer class="app-footer"><span><AppIcon name="heart" :size="15" /> Health Watch</span><p>Hỗ trợ theo dõi sức khỏe, không phải thiết bị y tế. Quãng đường và kcal là giá trị ước tính.</p></footer>
     </main>
 
-    <nav class="mobile-nav" aria-label="Điều hướng ứng dụng"><button v-for="item in navigation" :key="item.id" type="button" :class="{ active: activeView === item.id }" @click="setView(item.id)"><AppIcon :name="item.icon" :size="20" /><span>{{ item.label }}</span><i v-if="item.id === 'alerts' && fallBanner"></i></button></nav>
+    <nav class="mobile-nav" aria-label="Điều hướng ứng dụng"><button v-for="item in navigation" :key="item.id" type="button" :class="{ active: activeView === item.id, urgent: item.id === 'alerts' && activeSafetyAlert }" @click="setView(item.id)"><AppIcon :name="item.icon" :size="21" /><span>{{ item.label }}</span><i v-if="item.id === 'alerts' && activeSafetyAlert"></i></button></nav>
   </div>
 </template>

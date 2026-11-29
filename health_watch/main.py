@@ -155,6 +155,19 @@ def main() -> None:
 
             def telemetry() -> dict:
                 distance, kcal = tracker.session_estimates()
+                tracker.daily.refresh()
+                counts = tracker.daily.counts
+                daily_totals = None
+                if tracker.daily.date_known:
+                    daily_totals = {
+                        "date": tracker.daily.date,
+                        "source": tracker.source_key,
+                        "steps": counts[tracker.source_key],
+                        "steps_ai": counts["ai"] if tracker.source_key == "ai" else None,
+                        "steps_algorithm": counts["algorithm"],
+                        "distance_m": counts["distance_m"] if tracker.profile or counts["distance_m"] else None,
+                        "calories_kcal": counts["kcal"] if tracker.profile or counts["kcal"] else None,
+                    }
                 return messages.telemetry(
                     heart_rate_bpm=pulse.bpm,
                     finger_present=pulse.finger_present,
@@ -171,6 +184,7 @@ def main() -> None:
                     session_started_at=session_started_at,
                     uptime_s=time.monotonic() - process_started,
                     clock_synced=clock_synced(),
+                    daily_totals=daily_totals,
                     logs=(
                         cloud_log_handler.drain()
                         if cloud_log_handler is not None and publisher and publisher.connected

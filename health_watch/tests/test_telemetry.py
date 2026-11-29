@@ -38,6 +38,16 @@ class DeviceMessageFactoryTests(unittest.TestCase):
         self.assertEqual(metrics["calories_kcal_session"], 0.26)
         self.assertEqual(metrics["walking_probability"], 0.912)
 
+    def test_telemetry_carries_pi_daily_screen_totals(self):
+        factory = DeviceMessageFactory("pi-watch-test")
+        daily = {"date": "2026-11-29", "source": "ai", "steps": 42,
+                 "steps_ai": 42, "steps_algorithm": 55,
+                 "distance_m": 30.1, "calories_kcal": 2.3}
+        payload = self.telemetry(factory, daily_totals=daily)
+        self.assertEqual(payload["daily_totals"], daily)
+        daily["steps"] = 99
+        self.assertEqual(payload["daily_totals"]["steps"], 42)
+
     def test_missing_profile_and_model_are_null_not_invented(self):
         factory = DeviceMessageFactory("pi-watch-test")
         payload = self.telemetry(factory, steps_ai_session=None, step_model=None, walking=None,

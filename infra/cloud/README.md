@@ -116,3 +116,21 @@ lưu, còn dashboard vẫn chạy (đọc hồ sơ lỗi chỉ được ghi log 
 
 Test (không gọi AWS thật): `python -m pytest infra/cloud/tests`.
 
+### Tổng bước theo ngày
+
+Pi lưu tổng bước/quãng đường/kcal trong `state/daily_steps.json` để hiện trên màn hình và
+gửi cùng mỗi bản tin telemetry dưới trường `daily_totals`. Với ngày đã có trường này,
+Lambda trả đúng số Pi đang hiển thị bằng một truy vấn DynamoDB cho ngày đó. `sessions=1`
+trong nhánh này nghĩa là đã có dữ liệu, không phải số lần Pi khởi động chính xác.
+Ngày cũ chưa có `daily_totals` dùng khóa `device_id` + `timestamp` để lấy mẫu cuối từng
+phiên `boot_id`, rồi cộng các phiên; không tải toàn bộ telemetry. Nếu thiếu mốc trước
+nửa đêm, API không cộng toàn bộ phiên vào ngày mới và trả `complete: false`.
+Web/app lấy lại tổng ngày tối đa khoảng 15 giây một lần; telemetry/cảnh báo mới khoảng
+2 giây một lần khi trang đang mở. MQTT mất kết nối thì `daily_totals` trên Pi vẫn được
+lưu; web nhận tổng mới khi Pi kết nối và gửi lại.
+
+Khi cập nhật thủ công, triển khai **Lambda trước, Pi sau**, rồi đưa ZIP web/APK mới
+lên thiết bị. Sau khi Pi gửi bản tin đầu tiên có `daily_totals`, gọi
+`/api/v1/devices/pi-watch-001/steps/daily?days=1` và kiểm tra `complete: true`.
+Không xóa bảng hoặc trạng thái `state/daily_steps.json` trên Pi khi triển khai.
+

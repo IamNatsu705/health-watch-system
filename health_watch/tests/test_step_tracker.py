@@ -59,6 +59,25 @@ class StepTrackerTests(unittest.TestCase):
         self.assertAlmostEqual(kcal, 60 * (0.05 + 0.008) * 0.5)
         self.assertEqual(self.daily.counts["ai"], 1110)
 
+    def test_clearing_profile_keeps_earlier_distance_and_calories_visible(self):
+        self.tracker.profile = UserProfile(170, 60, step_length_m=0.5)
+        self.walk(100)
+        self.tracker.profile = None
+        view = self.tracker.screen_view(SimpleNamespace(ok=True))
+        self.assertEqual(view.distance_km, 0.05)
+        self.assertGreater(view.calories_kcal, 0)
+        self.assertEqual(self.tracker.session_estimates(), (None, None))
+
+    def test_daily_steps_survive_process_restart(self):
+        self.walk(612, algorithm=700)
+        self.daily.save()
+        restarted = DailyStepStore(self.daily.path, clock=self.daily.clock, synced=lambda: True)
+        self.assertEqual(restarted.counts["ai"], 612)
+        self.assertEqual(restarted.counts["algorithm"], 700)
+        fresh_engine = FakeEngine()
+        view = StepTracker(fresh_engine, restarted, None).screen_view(SimpleNamespace(ok=True))
+        self.assertEqual(view.steps, 612)
+
     def test_algorithm_is_primary_without_model(self):
         engine = FakeEngine(gate=False)
         tracker = StepTracker(engine, self.daily, UserProfile(170, 60, step_length_m=0.7))

@@ -2,9 +2,27 @@ import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { LocalNotifications } from '@capacitor/local-notifications'
 
-const CHANNEL_ID = 'health-watch-fall-alerts'
+const CHANNEL_ID = 'health-watch-safety-alerts-v2'
 const ENABLED_KEY = 'health-watch-native-alerts-enabled'
-const LAST_KEY = 'health-watch-last-fall-notification'
+const LAST_KEY = 'health-watch-last-safety-notification-v2'
+let channelReady
+
+async function ensureAlertChannel() {
+  if (!channelReady) {
+    channelReady = LocalNotifications.createChannel({
+      id: CHANNEL_ID,
+      name: 'Cảnh báo khẩn cấp Health Watch',
+      description: 'Cảnh báo ngã và SOS từ thiết bị',
+      sound: 'health_watch_alarm.wav',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+      lights: true,
+      lightColor: '#D92D43',
+    }).catch(exc => { channelReady = null; throw exc })
+  }
+  return channelReady
+}
 
 export const nativePlatform = Capacitor.isNativePlatform()
 
@@ -25,16 +43,7 @@ export async function enableNativeNotifications() {
     permission = (await LocalNotifications.requestPermissions()).display
   }
   if (permission === 'granted') {
-    await LocalNotifications.createChannel({
-      id: CHANNEL_ID,
-      name: 'Cảnh báo ngã và SOS',
-      description: 'Cảnh báo ưu tiên cao từ thiết bị Health Watch',
-      importance: 5,
-      visibility: 1,
-      vibration: true,
-      lights: true,
-      lightColor: '#D92D43',
-    })
+    await ensureAlertChannel()
     localStorage.setItem(ENABLED_KEY, '1')
   }
   return permission
@@ -52,21 +61,35 @@ function notificationId(key) {
   return ((value >>> 0) % 2147483647) || 1
 }
 
-export async function notifyActiveFall({ deviceId, state, event }) {
-  if (!notificationsEnabled() || !state?.red_led_active || state?.source !== 'fall') return false
-  const key = `${deviceId}:${state.reported_at || state.expires_at || 'active'}:${Boolean(state.buzzer_active)}`
+export async function notifyActiveSafetyAlert({ deviceId, state, event }) {
+  if (!notificationsEnabled()) return false
+  const active = state?.red_led_active && ['fall', 'sos'].includes(state.source)
+  const eventAt = Date.parse(event?.occurred_at || '')
+  const recentSos = !active && event?.event_type === 'sos_pressed'
+    && Number.isFinite(eventAt) && Date.now() - eventAt <= 60000 && eventAt - Date.now() <= 5000
+  if (!active && !recentSos) return false
+  const key = active
+    ? `${deviceId}:${state.source}:${state.reported_at || state.expires_at || 'active'}:${Boolean(state.buzzer_active)}`
+    : `${deviceId}:sos-event:${event.event_id}`
   if (localStorage.getItem(LAST_KEY) === key) return false
 
-  const alarm = event?.event_type === 'fall_alarm' || state.buzzer_active
+  await ensureAlertChannel()
+  const sos = recentSos || state.source === 'sos'
+  const alarm = sos || event?.event_type === 'fall_alarm' || state.buzzer_active
+  const title = sos ? 'SOS · NGƯỜI ĐEO CẦN TRỢ GIÚP' : (alarm ? 'BÁO ĐỘNG NGÃ · KIỂM TRA NGAY' : 'CẢNH BÁO · NGUY CƠ NGÃ')
+  const body = recentSos
+    ? `${deviceId}: nút SOS vừa được nhấn. Hãy xác nhận người đeo an toàn.`
+    : sos ? `${deviceId}: nút SOS trên thiết bị đang được nhấn. Hãy kiểm tra ngay.`
+    : (alarm ? `${deviceId}: người đeo chưa phản hồi. Hãy kiểm tra ngay.` : `${deviceId}: thiết bị đang chờ người đeo xác nhận an toàn.`)
   await LocalNotifications.schedule({
     notifications: [{
       id: notificationId(key),
       channelId: CHANNEL_ID,
-      title: alarm ? 'CẢNH BÁO NGÃ KHẨN CẤP' : 'Phát hiện nguy cơ ngã',
-      body: alarm
-        ? `${deviceId}: người đeo chưa phản hồi. Hãy kiểm tra ngay.`
-        : `${deviceId}: thiết bị đang chờ người đeo xác nhận an toàn.`,
-      extra: { deviceId, eventType: event?.event_type || 'fall_active' },
+      title,
+      body,
+      largeBody: body,
+      summaryText: 'Health Watch · Cảnh báo khẩn cấp',
+      extra: { deviceId, eventType: event?.event_type || `${state.source}_active` },
       autoCancel: true,
     }],
   })

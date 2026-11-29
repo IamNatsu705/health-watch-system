@@ -59,6 +59,8 @@ pnpm-debug.log*
 **/dist/
 **/build/
 **/out/
+*.zip
+!/release/HealthWatch-web.zip
 *.apk
 !/release/HealthWatch-android-debug.apk
 *.aab

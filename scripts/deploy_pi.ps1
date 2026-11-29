@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$PiHost = "pi.local",
     [string]$PiUser = "pi",
@@ -96,9 +96,10 @@ $finish = "set -eu; cd '$RemoteDir'; chmod +x run.sh deploy/pi/setup.sh deploy/p
 Invoke-NativeChecked -FilePath "ssh" -Arguments @($remoteTarget, $finish)
 
 Write-Host "Đã chép source tới ${remoteTarget}:$RemoteDir" -ForegroundColor Green
-Write-Host "Tiếp theo SSH vào Pi, chạy:"
+Write-Host "Nếu health-watch.service đã được cài, SSH vào Pi rồi chạy:"
 Write-Host "  cd $RemoteDir"
-Write-Host "  bash deploy/pi/setup.sh"
-Write-Host "  nano .env"
-Write-Host "  ./run.sh"
+Write-Host "  .venv/bin/python -c 'from config import STEP_MIN_IMPACT_G; print(STEP_MIN_IMPACT_G)'"
+Write-Host "  sudo systemctl restart health-watch"
+Write-Host "  sudo systemctl status health-watch --no-pager"
+Write-Host "Nếu cài lần đầu, chạy bash deploy/pi/setup.sh và bash deploy/pi/install_service.sh."
 Write-Host "Không xóa .venv, .env, state/ (số bước trong ngày, hồ sơ) hoặc recordings/ (dữ liệu ghi) trên Pi; script luôn giữ lại các mục đó."

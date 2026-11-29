@@ -49,13 +49,14 @@ class StepTracker:
 
     def screen_view(self, imu) -> SimpleNamespace:
         counts = self.daily.counts
-        has_profile = self.profile is not None
+        has_distance = self.profile is not None or counts["distance_m"] > 0
+        has_calories = self.profile is not None or counts["kcal"] > 0
         return SimpleNamespace(
             steps=counts[self.source_key],
             title="BƯỚC HÔM NAY" if self.daily.date_known else "BƯỚC TỪ KHI BẬT",
             source_label="AI" if self.engine.gate is not None else "Thuật toán",
-            distance_km=counts["distance_m"] / 1000.0 if has_profile else None,
-            calories_kcal=counts["kcal"] if has_profile else None,
+            distance_km=counts["distance_m"] / 1000.0 if has_distance else None,
+            calories_kcal=counts["kcal"] if has_calories else None,
             imu_ok=imu.ok,
         )
 

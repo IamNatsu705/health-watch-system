@@ -188,6 +188,117 @@ class TelemetryViewTests(unittest.TestCase):
         self.assertEqual(result["statusCode"], 200)
         self.assertEqual([event["event_type"] for event in json.loads(result["body"])], ["sos_released", "sos_pressed"])
 
+    def test_daily_steps_recovers_older_boots_without_scanning_samples(self):
+        api, _ = load_lambda()
+        zone = api.ZoneInfo(api.LOCAL_TIMEZONE)
+        day = api.datetime.now(zone).date()
+
+        def sample(hour, minute, started_hour, boot, ai, algorithm):
+            when = api.datetime.combine(day, api.time(hour, minute), zone)
+            started = api.datetime.combine(day, api.time(started_hour), zone)
+            return {
+                "timestamp": int(when.timestamp() * 1000), "boot_id": boot,
+                "session_started_at": started.isoformat(),
+                "metrics": {"steps_ai_session": ai,
+                            "steps_algorithm_session": algorithm},
+            }
+
+        samples = [sample(9, 59, 8, "old", 640, 700),
+                   sample(11, 0, 10, "new", 0, 0)]
+        calls = []
+
+        def find(device_id, start_ms, end_ms):
+            calls.append((start_ms, end_ms))
+            matching = [item for item in samples if start_ms <= item["timestamp"] <= end_ms]
+            return max(matching, key=lambda item: item["timestamp"]) if matching else None
+
+        api.latest_telemetry_between = find
+        row = api.daily_steps_view("pi-watch-001", 1)["days"][0]
+        self.assertEqual(row["steps"], 640)
+        self.assertEqual(row["steps_algorithm"], 700)
+        self.assertEqual(row["sessions"], 2)
+        self.assertTrue(row["complete"])
+        self.assertLessEqual(len(calls), 3)
+        samples[1]["daily_totals"] = {"date": day.isoformat(), "source": "ai",
+                                       "steps": 660, "steps_ai": 660,
+                                       "steps_algorithm": 700}
+        calls.clear()
+        self.assertEqual(api.daily_steps_view("pi-watch-001", 1)["days"][0]["steps"], 660)
+        self.assertEqual(len(calls), 1)
+
+    def test_daily_steps_subtracts_previous_day_on_same_boot(self):
+        api, _ = load_lambda()
+        zone = api.ZoneInfo(api.LOCAL_TIMEZONE)
+        day = api.datetime.now(zone).date()
+        yesterday = day - api.timedelta(days=1)
+        started = api.datetime.combine(yesterday, api.time(20), zone).isoformat()
+        samples = [
+            {"timestamp": int(api.datetime.combine(yesterday, api.time(23, 59), zone).timestamp() * 1000),
+             "boot_id": "continuous", "session_started_at": started,
+             "metrics": {"steps_ai_session": 50, "steps_algorithm_session": 60}},
+            {"timestamp": int(api.datetime.combine(day, api.time(12), zone).timestamp() * 1000),
+             "boot_id": "continuous", "session_started_at": started,
+             "metrics": {"steps_ai_session": 650, "steps_algorithm_session": 710}},
+        ]
+
+        def find(device_id, start_ms, end_ms):
+            matching = [item for item in samples if start_ms <= item["timestamp"] <= end_ms]
+            return max(matching, key=lambda item: item["timestamp"]) if matching else None
+
+        api.latest_telemetry_between = find
+        row = api.daily_steps_view("pi-watch-001", 1)["days"][0]
+        self.assertEqual(row["steps"], 600)
+        self.assertEqual(row["steps_algorithm"], 650)
+        self.assertTrue(row["complete"])
+
+    def test_daily_snapshot_matches_pi_after_restart_and_needs_one_query(self):
+        api, _ = load_lambda()
+        zone = api.ZoneInfo(api.LOCAL_TIMEZONE)
+        day = api.datetime.now(zone).date()
+        stamp = int(api.datetime.combine(day, api.time(12), zone).timestamp() * 1000)
+        newest = {"timestamp": stamp, "boot_id": "new", "metrics": {
+            "steps_ai_session": 0, "steps_algorithm_session": 0},
+            "daily_totals": {"date": day.isoformat(), "source": "ai", "steps": 612,
+                             "steps_ai": 612, "steps_algorithm": 700,
+                             "distance_m": 430.1, "calories_kcal": 12.3}}
+        calls = []
+
+        def find(device_id, start_ms, end_ms):
+            calls.append((start_ms, end_ms))
+            return newest
+
+        api.latest_telemetry_between = find
+        row = api.daily_steps_view("pi-watch-001", 1)["days"][0]
+        self.assertEqual((row["steps"], row["steps_algorithm"]), (612, 700))
+        self.assertEqual((row["distance_m"], row["calories_kcal"]), (430.1, 12.3))
+        self.assertEqual(len(calls), 1)
+
+    def test_cross_midnight_without_baseline_is_not_counted_as_today(self):
+        api, _ = load_lambda()
+        zone = api.ZoneInfo(api.LOCAL_TIMEZONE)
+        day = api.datetime.now(zone).date()
+        yesterday = day - api.timedelta(days=1)
+        item = {
+            "timestamp": int(api.datetime.combine(day, api.time(12), zone).timestamp() * 1000),
+            "boot_id": "continuous",
+            "session_started_at": api.datetime.combine(yesterday, api.time(20), zone).isoformat(),
+            "metrics": {"steps_ai_session": 650, "steps_algorithm_session": 710},
+        }
+        api.latest_telemetry_between = lambda device_id, start_ms, end_ms: item if start_ms else None
+        row = api.daily_steps_view("pi-watch-001", 1)["days"][0]
+        self.assertEqual(row["steps"], 0)
+        self.assertFalse(row["complete"])
+
+    def test_invalid_daily_snapshot_does_not_replace_cloud_counts(self):
+        api, _ = load_lambda()
+        day = api.datetime.now(api.ZoneInfo(api.LOCAL_TIMEZONE)).date().isoformat()
+        self.assertIsNone(api.valid_daily_snapshot({"date": day, "source": "ai",
+                                                    "steps": 660, "steps_ai": 0,
+                                                    "steps_algorithm": 700}, day))
+        self.assertIsNone(api.valid_daily_snapshot({"date": day, "source": "ai",
+                                                    "steps": -1, "steps_ai": -1,
+                                                    "steps_algorithm": 0}, day))
+
 
 if __name__ == "__main__":
     unittest.main()

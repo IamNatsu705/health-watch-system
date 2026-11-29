@@ -14,6 +14,7 @@ async function request(path, options = {}) {
   }
   const response = await fetch(`${base}${path}`, {
     ...options,
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
   })
   if (!response.ok) {

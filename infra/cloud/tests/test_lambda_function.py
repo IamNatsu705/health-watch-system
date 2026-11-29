@@ -28,13 +28,21 @@ class FakeKey:
         self.name = name
 
     def eq(self, value):
-        return self
+        return FakeCondition(lambda item: item.get(self.name) == value)
 
     def gte(self, value):
-        return self
+        return FakeCondition(lambda item: item.get(self.name, -1) >= value)
+
+    def between(self, low, high):
+        return FakeCondition(lambda item: low <= item.get(self.name, -1) <= high)
+
+
+class FakeCondition:
+    def __init__(self, predicate):
+        self.predicate = predicate
 
     def __and__(self, other):
-        return self
+        return FakeCondition(lambda item: self.predicate(item) and other.predicate(item))
 
 
 class FakeTable:
@@ -42,9 +50,15 @@ class FakeTable:
         self.items = []
 
     def query(self, **kwargs):
-        items = sorted(self.items, key=lambda item: item["timestamp"])
+        condition = kwargs.get("KeyConditionExpression")
+        items = [item for item in self.items if condition is None or condition.predicate(item)]
+        items.sort(key=lambda item: item["timestamp"])
         if not kwargs.get("ScanIndexForward", True):
             items = items[::-1]
+        if "ExclusiveStartKey" in kwargs:
+            start = kwargs["ExclusiveStartKey"]
+            items = [item for item in items if (item["device_id"], item["timestamp"]) !=
+                     (start["device_id"], start["timestamp"])]
         if "Limit" in kwargs:
             items = items[:kwargs["Limit"]]
         return {"Items": items}
@@ -174,8 +188,9 @@ class DailyTotalsTests(unittest.TestCase):
 
     def add(self, minutes, boot, metrics):
         stamp = self.noon + timedelta(minutes=minutes)
+        started = self.noon + timedelta(minutes=0 if boot == "boot-a" else 5)
         item = {"device_id": "pi-watch-001", "timestamp": Decimal(int(stamp.timestamp() * 1000)),
-                "boot_id": boot}
+                "boot_id": boot, "session_started_at": started.isoformat()}
         if metrics is not None:
             item["metrics"] = {key: (Decimal(str(value)) if isinstance(value, (int, float)) and
                                      not isinstance(value, bool) else value) for key, value in metrics.items()}

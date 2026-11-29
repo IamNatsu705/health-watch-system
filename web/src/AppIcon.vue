@@ -11,7 +11,6 @@ defineProps({
     <path v-else-if="name === 'overview'" d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z" />
     <path v-else-if="name === 'activity'" d="M3 12h4l2.2-6 4.2 12 2.2-6H21" />
     <path v-else-if="name === 'alert'" d="M10.3 4.1 2.4 18a1.6 1.6 0 0 0 1.4 2.4h16.4a1.6 1.6 0 0 0 1.4-2.4L13.7 4.1a2 2 0 0 0-3.4 0ZM12 9v4m0 3.2v.1" />
-    <path v-else-if="name === 'logs'" d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
     <path v-else-if="name === 'user'" d="M20 21a8 8 0 0 0-16 0m8-9a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z" />
     <path v-else-if="name === 'watch'" d="m9 2-1 4m7-4 1 4M9 22l-1-4m7 4 1-4M7 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm5 3v3l2 1" />
     <path v-else-if="name === 'steps'" d="M8.4 14.2c1.5 1.1 2 3 1.1 4.2-.9 1.2-2.8 1.2-4.3.1-1.5-1.1-2-3-1.1-4.2.9-1.2 2.8-1.2 4.3-.1Zm7.2-8.7c1.3-.8 3.2.1 4.2 1.9 1 1.9.7 4-.6 4.7-1.3.8-3.2-.1-4.2-1.9-1-1.8-.7-3.9.6-4.7Z" />

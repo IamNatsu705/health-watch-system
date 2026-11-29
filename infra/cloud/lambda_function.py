@@ -53,6 +53,7 @@ def response(status_code, body):
         "headers": {
             "Content-Type": "application/json",
             "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-store",
         },
         "body": json.dumps(body, default=json_default),
     }
@@ -86,6 +87,7 @@ def utc_iso():
 def empty_alert_state():
     return {
         "known": False,
+        "boot_id": None,
         "buzzer_active": False,
         "red_led_active": False,
         "source": "unknown",
@@ -131,6 +133,7 @@ def alert_state_view(device_id):
         return empty_alert_state()
     return {
         "known": True,
+        "boot_id": document.get("boot_id"),
         "buzzer_active": bool(document.get("buzzer_active")),
         "red_led_active": bool(document.get("red_led_active")),
         "source": document.get("source", "unknown"),
@@ -182,6 +185,7 @@ def telemetry_view(item):
         "calories_kcal_session": metrics.get("calories_kcal_session"),
         "step_length_m": distance_basis.get("step_length_m") if isinstance(distance_basis, dict) else None,
         "distance_method": distance_basis.get("method") if isinstance(distance_basis, dict) else None,
+        "daily_totals": item.get("daily_totals"),
         "logs": item.get("logs") or [],
     }
 
@@ -261,6 +265,8 @@ def remote_alert_view(device_id, body):
         return 400, {"detail": "duration_s must be an integer from 1 to 60"}
 
     state = alert_state_view(device_id)
+    if state["boot_id"] is not None and state["boot_id"] != item.get("boot_id"):
+        return 409, {"detail": "Retained alert state belongs to a previous device session"}
     if active and not state["known"]:
         return 409, {"detail": "No retained alert state has been received from the device"}
     if active and state["buzzer_active"]:
@@ -279,12 +285,16 @@ def remote_alert_view(device_id, body):
         "duration_s": duration_s,
         "issued_at": issued_at,
     }
-    iot_data.publish(
-        topic=f"health/v1/devices/{device_id}/commands",
-        qos=1,
-        retain=False,
-        payload=json.dumps(document, separators=(",", ":")).encode("utf-8"),
-    )
+    try:
+        iot_data.publish(
+            topic=f"health/v1/devices/{device_id}/commands",
+            qos=1,
+            retain=False,
+            payload=json.dumps(document, separators=(",", ":")).encode("utf-8"),
+        )
+    except ClientError as exc:
+        print(f"Could not publish remote alert for {device_id}: {exc}")
+        return 503, {"detail": "Could not send the command to the device"}
     state.update(
         {
             "pending": True,
@@ -331,7 +341,7 @@ def profile_view(device_id):
     # Kiểm tra lại cùng giới hạn như khi lưu: tin retained hỏng không được hiện như hồ sơ thật.
     profile, error = parse_profile(raw)
     if error:
-        print(f"Ignoring invalid retained profile for {device_id}: {error}")
+        print(f"Ignoring invalid retained profile for {device_id}: {ascii(error)}")
         return None
     return {**profile, "updated_at": document.get("updated_at")}
 
@@ -406,19 +416,99 @@ def history_view(device_id, limit):
     return [telemetry_view(item) for item in reversed(result.get("Items", []))]
 
 
-def samples_since(device_id, start_ms):
-    items = []
-    kwargs = {
-        "KeyConditionExpression": Key("device_id").eq(device_id) & Key("timestamp").gte(start_ms),
-        "ScanIndexForward": True,
-    }
-    while True:
-        result = table.query(**kwargs)
-        items.extend(result.get("Items", []))
-        key = result.get("LastEvaluatedKey")
-        if not key:
-            return items
-        kwargs["ExclusiveStartKey"] = key
+def latest_telemetry_between(device_id, start_ms, end_ms):
+    """Find a telemetry sample without loading every item in a time range."""
+    if end_ms < start_ms:
+        return None
+    condition = Key("device_id").eq(device_id) & Key("timestamp").between(start_ms, end_ms)
+    recent = table.query(KeyConditionExpression=condition, ScanIndexForward=False, Limit=10).get("Items", [])
+    return next((item for item in recent if isinstance(item.get("metrics"), dict)), None)
+
+
+def boot_started_ms(item):
+    received = epoch_ms(item.get("timestamp"))
+    if received is None:
+        return None
+    uptime = item.get("uptime_s")
+    uptime_start = None
+    if uptime is not None:
+        try:
+            seconds = float(uptime)
+            if math.isfinite(seconds) and 0 <= seconds <= 31536000:
+                uptime_start = max(0, received - int(seconds * 1000))
+        except (TypeError, ValueError):
+            pass
+    value = item.get("session_started_at")
+    if isinstance(value, str):
+        try:
+            started = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if started.tzinfo is not None:
+                result = int(started.timestamp() * 1000)
+                if 0 < result <= received and (uptime_start is None or abs(result - uptime_start) < 60000):
+                    return result
+        except ValueError:
+            pass
+    return uptime_start
+
+
+def add_session_totals(row, item, baseline=None):
+    metrics = item["metrics"]
+    older = baseline["metrics"] if baseline is not None else {}
+    same_boot = baseline is not None and baseline.get("boot_id") == item.get("boot_id")
+
+    def delta(name):
+        current = metrics.get(name)
+        if current is None:
+            return None
+        previous = older.get(name) if same_boot else None
+        return max(0.0, float(current) - float(previous or 0))
+
+    algorithm = delta("steps_algorithm_session")
+    ai = delta("steps_ai_session")
+    row["steps_algorithm"] += int(algorithm or 0)
+    if ai is not None:
+        row["steps_ai"] = (row["steps_ai"] or 0) + int(ai)
+        row["steps"] += int(ai)
+        row["_sources"].add("ai")
+    else:
+        row["steps"] += int(algorithm or 0)
+        row["_sources"].add("algorithm")
+    for output_name, metric_name in (("distance_m", "distance_m_session"),
+                                     ("calories_kcal", "calories_kcal_session")):
+        amount = delta(metric_name)
+        if amount is not None:
+            row[output_name] = (row[output_name] or 0.0) + amount
+    row["sessions"] += 1
+
+
+def valid_daily_snapshot(value, date):
+    """Accept only a coherent Pi day counter; malformed IoT data must not break the API."""
+    if not isinstance(value, dict) or value.get("date") != date:
+        return None
+    source = value.get("source")
+    if source not in {"ai", "algorithm"}:
+        return None
+    for name in ("steps", "steps_algorithm"):
+        number = value.get(name)
+        if (isinstance(number, bool) or not isinstance(number, (int, Decimal))
+                or (isinstance(number, Decimal) and not number.is_finite())):
+            return None
+        if number < 0 or number % 1 != 0:
+            return None
+    ai = value.get("steps_ai")
+    if ai is not None and (isinstance(ai, bool) or not isinstance(ai, (int, Decimal))
+                           or (isinstance(ai, Decimal) and not ai.is_finite()) or ai < 0 or ai % 1 != 0):
+        return None
+    if source == "ai" and (ai is None or ai != value["steps"]):
+        return None
+    if source == "algorithm" and value["steps"] != value["steps_algorithm"]:
+        return None
+    for name in ("distance_m", "calories_kcal"):
+        number = value.get(name)
+        if number is not None and (isinstance(number, bool) or not isinstance(number, (int, float, Decimal))
+                                   or not math.isfinite(number) or number < 0):
+            return None
+    return value
 
 
 def daily_steps_view(device_id, days):
@@ -426,74 +516,78 @@ def daily_steps_view(device_id, days):
     zone = ZoneInfo(LOCAL_TIMEZONE)
     today = datetime.now(zone).date()
     first_day = today - timedelta(days=days - 1)
-    query_start = datetime.combine(first_day - timedelta(days=1), time.min, zone).astimezone(timezone.utc)
-    items = samples_since(device_id, int(query_start.timestamp() * 1000))
-
-    result = {}
+    output = []
     for offset in range(days):
         day = first_day + timedelta(days=offset)
-        result[day.isoformat()] = {
-            "date": day.isoformat(),
-            "steps": 0,
-            "source": None,
-            "steps_ai": 0,
-            "steps_algorithm": 0,
-            # None = không có số liệu (chưa có hồ sơ người đeo), web hiện "--"; không ghi 0 như đã đo.
-            "distance_m": None,
-            "calories_kcal": None,
-            "sessions": 0,
+        start_ms = int(datetime.combine(day, time.min, zone).timestamp() * 1000)
+        end_ms = int(datetime.combine(day + timedelta(days=1), time.min, zone).timestamp() * 1000) - 1
+        row = {
+            "date": day.isoformat(), "steps": 0, "source": None,
+            "steps_ai": None, "steps_algorithm": 0, "distance_m": None,
+            "calories_kcal": None, "sessions": 0, "complete": True,
             "_sources": set(),
-            "_sessions": set(),
         }
-
-    previous = {}
-    for item in items:
-        metrics = item.get("metrics")
-        if not isinstance(metrics, dict):
-            continue  # không phải telemetry (ví dụ status): không tính vào nguồn bước của ngày
-        boot_id = str(item.get("boot_id") or "unknown")
-        sample_day = datetime.fromtimestamp(epoch_ms(item.get("timestamp")) / 1000, zone).date().isoformat()
-        values = {
-            "algorithm": metrics.get("steps_algorithm_session"),
-            "ai": metrics.get("steps_ai_session"),
-            "distance_m": metrics.get("distance_m_session"),
-            "calories_kcal": metrics.get("calories_kcal_session"),
-        }
-
-        deltas = {}
-        for name, current in values.items():
-            key = (boot_id, name)
-            old = previous.get(key)
-            if current is None:
-                deltas[name] = None
-            else:
-                current = float(current)
-                deltas[name] = current if old is None else max(0.0, current - old)
-                previous[key] = current
-
-        if sample_day not in result:
+        newest = latest_telemetry_between(device_id, start_ms, end_ms)
+        if newest is None:
+            row.pop("_sources")
+            output.append(row)
             continue
-        row = result[sample_day]
-        row["_sessions"].add(boot_id)
-        row["steps_algorithm"] += int(deltas["algorithm"] or 0)
-        if deltas["ai"] is not None:
-            row["steps_ai"] += int(deltas["ai"])
-            row["steps"] += int(deltas["ai"])
-            row["_sources"].add("ai")
-        else:
-            row["steps"] += int(deltas["algorithm"] or 0)
-            row["_sources"].add("algorithm")
-        for name in ("distance_m", "calories_kcal"):
-            if deltas[name] is not None:
-                row[name] = (row[name] or 0.0) + deltas[name]
 
-    output = []
-    for row in result.values():
-        sources = row.pop("_sources")
-        sessions = row.pop("_sessions")
-        row["source"] = None if not sources else (next(iter(sources)) if len(sources) == 1 else "mixed")
-        row["sessions"] = len(sessions)
-        row["steps_ai"] = row["steps_ai"] if "ai" in sources else None
+        # New Pi firmware persists the same daily counters shown on its screen.
+        # One indexed query per day keeps this endpoint fast and avoids mixing
+        # counters from different boots. Older firmware uses the fallback below.
+        snapshot = valid_daily_snapshot(newest.get("daily_totals"), row["date"])
+        if snapshot is not None:
+            row.update({
+                "steps": int(snapshot["steps"]),
+                "source": snapshot["source"],
+                "steps_ai": None if snapshot["steps_ai"] is None else int(snapshot["steps_ai"]),
+                "steps_algorithm": int(snapshot["steps_algorithm"]),
+                "distance_m": None if snapshot.get("distance_m") is None else round(float(snapshot["distance_m"]), 1),
+                "calories_kcal": None if snapshot.get("calories_kcal") is None else round(float(snapshot["calories_kcal"]), 1),
+                "sessions": 1,
+            })
+            row.pop("_sources")
+            output.append(row)
+            continue
+
+        item = newest
+        cutoff = end_ms
+        seen_boots = set()
+        for _ in range(50):
+            boot_id = item.get("boot_id")
+            if boot_id in seen_boots:
+                row["complete"] = False
+                break
+            seen_boots.add(boot_id)
+            boot_start = boot_started_ms(item)
+            if boot_start is None:
+                add_session_totals(row, item)
+                row["complete"] = False
+                break
+            if boot_start < start_ms:
+                baseline = latest_telemetry_between(device_id, 0, start_ms - 1)
+                if baseline is None or baseline.get("boot_id") != item.get("boot_id"):
+                    row["complete"] = False
+                    # Full session counters may include yesterday. Do not present
+                    # them as today's steps when the midnight baseline is missing.
+                    row["sessions"] += 1
+                else:
+                    add_session_totals(row, item, baseline)
+                break
+            add_session_totals(row, item)
+            cutoff = boot_start - 1
+            if cutoff < start_ms:
+                break
+            item = latest_telemetry_between(device_id, start_ms, cutoff)
+            if item is None:
+                break
+        else:
+            row["complete"] = False
+
+        if row["source"] is None and row["_sources"]:
+            row["source"] = next(iter(row["_sources"])) if len(row["_sources"]) == 1 else "mixed"
+        row.pop("_sources")
         for name in ("distance_m", "calories_kcal"):
             if row[name] is not None:
                 row[name] = round(row[name], 1)
