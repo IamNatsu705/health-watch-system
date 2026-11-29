@@ -240,7 +240,17 @@ async function refresh() {
       else { week.push(todayRow); week.shift() }  // vừa qua 0 giờ
       daily.value = week
     }
-    if (profileFor.value !== id) await loadProfile(id)
+    if (profileFor.value !== id) {
+      // Hồ sơ lỗi không được xóa số đo vừa tải (lần làm mới sau sẽ thử lại).
+      try {
+        await loadProfile(id)
+      } catch (exc) {
+        if (id === selectedId.value) {
+          profileError.value = true
+          profileMessage.value = `Không tải được hồ sơ người đeo: ${exc.message || 'lỗi API'}`
+        }
+      }
+    }
     updatedAt.value = new Date()
     error.value = ''
   } catch (exc) {

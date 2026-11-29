@@ -23,8 +23,8 @@ class MAX30102:
     # ================================================================
     # 1. THÔNG SỐ THÍ NGHIỆM — chỉ sửa ở đây, sau đó khởi động lại
     # ================================================================
-    SAMPLE_RATE = 200    # Hz: 50, 100, 200 hoặc 400 (RED + IR, 411 µs)
-    SAMPLE_AVERAGING = 2    # Số mẫu gộp: 1, 2, 4, 8, 16, 32
+    SAMPLE_RATE = 400    # Hz: 50, 100, 200 hoặc 400 (RED + IR, 411 µs)
+    SAMPLE_AVERAGING = 4    # Số mẫu gộp: 1, 2, 4, 8, 16, 32
 
     FIFO_RATE = SAMPLE_RATE / SAMPLE_AVERAGING   # Cặp RED/IR mỗi giây
     SAMPLES_PER_SECOND = int(FIFO_RATE)          # Tương thích main.py/PulseMonitor
@@ -66,8 +66,7 @@ class MAX30102:
                  sample_averaging: int | None = None):
         self.bus = bus
         self.address = address
-        # Tùy chọn: hệ thống đầy đủ (main.py, có TFT chặn vòng lặp ~0,2–0,4 s) dùng tần số FIFO
-        # thấp hơn để FIFO 32 mẫu không tràn; mặc định giữ thông số thí nghiệm ở trên.
+        # Cho phép main.py hoặc chương trình nghiên cứu chọn cấu hình rõ ràng.
         if sample_rate is not None:
             self.SAMPLE_RATE = sample_rate
         if sample_averaging is not None:

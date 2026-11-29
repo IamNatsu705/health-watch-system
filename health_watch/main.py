@@ -11,6 +11,8 @@ from smbus2 import SMBus
 from alerts import AlertOutputs
 from clock import clock_synced
 from config import (
+    ENV_FILE,
+    ENV_FILE_LOADED,
     FALL_CANCEL_WINDOW_S,
     FALL_IMMOBILE_S,
     I2C_BUS,
@@ -37,6 +39,8 @@ from config import (
     MQTT_USERNAME,
     MPU6050_ADDRESS,
     PPG_CSV_LOG,
+    PULSE_CONTACT_THRESHOLD,
+    PULSE_MEASUREMENT_S,
     SAMPLE_INTERVAL_S,
     SCREEN_INTERVAL_S,
 )
@@ -71,6 +75,9 @@ def sleep_sensor(bus, address, register, mask, name):
 
 
 def main() -> None:
+    if ENV_FILE_LOADED:
+        # Chạy thẳng python main.py: cấu hình lấy từ .env (run.sh/systemd đã nạp sẵn thì danh sách rỗng).
+        log.info("Đã nạp %d biến cấu hình từ %s", len(ENV_FILE_LOADED), ENV_FILE)
     alerts = AlertOutputs()
     publisher = None
     messages = None
@@ -114,7 +121,7 @@ def main() -> None:
                 )
                 logging.getLogger().addHandler(cloud_log_handler)
         else:
-            print("MQTT dang tat. Dat MQTT_ENABLED=1 sau khi cau hinh broker.")
+            print("MQTT dang tat. Dat MQTT_ENABLED=1 trong .env sau khi cau hinh broker.")
 
         screen = Screen()
         screen.status("KHOI DONG CAM BIEN", "Kiem tra I2C...")
@@ -128,7 +135,8 @@ def main() -> None:
         with SMBus(I2C_BUS) as bus, ExitStack() as cleanup:
             # Gyro vào FIFO cùng gia tốc: mỗi mẫu 100 Hz có gyro đúng thời điểm (phát hiện ngã cần).
             imu = ImuStream(bus, MPU6050_ADDRESS, fifo_gyro=True)
-            pulse = PulseMonitor(MAX30102_SAMPLES_PER_SECOND)
+            pulse = PulseMonitor(MAX30102_SAMPLES_PER_SECOND, contact_threshold=PULSE_CONTACT_THRESHOLD,
+                                 measurement_s=PULSE_MEASUREMENT_S)
 
             def make_max30102(bus_, address):
                 return MAX30102(bus_, address, sample_rate=MAX30102_SAMPLE_RATE,
@@ -170,6 +178,7 @@ def main() -> None:
                 )
 
             last_screen = float("-inf")
+            last_pulse_state = None
             last_log = float("-inf")
             last_publish = float("-inf")
             last_daily_save = time.monotonic()
@@ -221,6 +230,12 @@ def main() -> None:
                             log.info("Bỏ cấu hình hồ sơ cũ hơn bản đang dùng (%s)", update["updated_at"])
                             continue
                         tracker.profile = update["profile"]
+                        if tracker.profile is None:
+                            log.info("Đã xóa hồ sơ người đeo: ngừng ước tính quãng đường/kcal")
+                        else:
+                            log.info("Áp dụng hồ sơ người đeo: %.0f cm, %.1f kg, bước %.2f m (%s)",
+                                     tracker.profile.height_cm, tracker.profile.weight_kg,
+                                     tracker.profile.effective_step_length_m, tracker.profile.step_length_method)
                         try:
                             profile_store.save(tracker.profile, update["updated_at"])
                         except OSError as exc:
@@ -308,12 +323,15 @@ def main() -> None:
                 if started - last_daily_save >= DAILY_SAVE_INTERVAL_S:
                     tracker.daily.save_quietly()
                     last_daily_save = started
-                if started - last_screen >= SCREEN_INTERVAL_S:
-                    tft_started = time.monotonic()
-                    screen.update(tracker.screen_view(imu), pulse, alert_state, alert_detail)
-                    tft_ms_max = max(tft_ms_max, (time.monotonic() - tft_started) * 1000)
+                # Mỗi vòng lặp chỉ truyền tối đa một dải TFT; trạng thái mới thay ảnh đang chờ.
+                tft_started = time.monotonic()
+                if (pulse.state != last_pulse_state or last_screen == float("-inf")
+                        or (not screen.pending and started - last_screen >= SCREEN_INTERVAL_S)):
+                    screen.queue_update(tracker.screen_view(imu), pulse, alert_state, alert_detail)
                     last_screen = started
-                    # Đọc FIFO MAX30102 ngay sau lúc vẽ TFT để giảm tối đa thời gian không đọc.
+                    last_pulse_state = pulse.state
+                if screen.flush_next():
+                    tft_ms_max = max(tft_ms_max, (time.monotonic() - tft_started) * 1000)
                     pulse_sensor.poll(time.monotonic(), analyze=False)
                 if started - last_log >= 2.0:
                     print(
@@ -321,8 +339,8 @@ def main() -> None:
                         f"steps_alg={engine.steps_algorithm} steps_ai={engine.steps_ai} "
                         f"walking={engine.walking} p={engine.walking_probability} "
                         f"IR={pulse.ir} finger={'yes' if pulse.finger_present else 'no'} "
-                        f"BPM~={pulse.bpm or '--'} ppg_reinit={pulse_sensor.failures} "
-                        f"tft_ms_max={tft_ms_max:.0f}"
+                        f"pulse_state={pulse.state} BPM~={pulse.bpm or '--'} ppg_reinit={pulse_sensor.failures} "
+                        f"tft_slice_ms_max={tft_ms_max:.0f}"
                     )
                     tft_ms_max = 0.0
                     last_log = started

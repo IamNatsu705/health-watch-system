@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from inference.walk_gate import DEFAULT_MODEL_PATH, WalkGate
 from processing.filters import Biquad, butter_highpass, butter_lowpass
 from processing.step_features import GATE_INPUT_NAMES
-from processing.steps import BoutCounter, PeakPicker, StepEngine
+from processing.steps import RUNNING_CADENCE_HZ, BoutCounter, PeakPicker, StepEngine
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -90,6 +90,32 @@ class PeakAndBoutTests(unittest.TestCase):
         self.assertEqual(sum(c for c, _ in committed), 10)
         self.assertAlmostEqual(committed[0][1], 1 / 0.55, places=6)
 
+    def test_alternating_left_right_intervals_are_not_running(self):
+        # Đi nhanh 125 bước/phút (0,48 s) nhưng khoảng trái/phải xen kẽ 0,41/0,55 s, kiểu thường gặp
+        # khi đeo một tay. Khoảng ngắn riêng lẻ = 147 bước/phút; trung vị 5 khoảng cũng ra 147.
+        bout = BoutCounter()
+        committed, t = [], 0.0
+        for i in range(40):
+            t += 0.41 if i % 2 else 0.55
+            committed += bout.add(t)
+        running = sum(count for count, cadence in committed if cadence >= RUNNING_CADENCE_HZ)
+        self.assertGreater(sum(count for count, _ in committed), 35)
+        self.assertEqual(running, 0)
+        for _, cadence in committed[1:]:
+            self.assertAlmostEqual(cadence * 60, 125, delta=6)
+
+    def test_jogging_is_running(self):
+        bout = BoutCounter()
+        committed, t = [], 0.0
+        for i in range(40):
+            t += 0.34 if i % 2 else 0.39  # ~164 bước/phút, cũng xen kẽ
+            committed += bout.add(t)
+        steps = sum(count for count, _ in committed)
+        self.assertEqual(sum(count for count, cadence in committed if cadence >= RUNNING_CADENCE_HZ), steps)
+
+    def test_walk_run_threshold_follows_adult_transition_cadence(self):
+        self.assertAlmostEqual(RUNNING_CADENCE_HZ * 60, 140)
+
     def test_isolated_peaks_are_not_steps(self):
         bout = BoutCounter()
         committed = []
@@ -159,6 +185,9 @@ class RealModelTests(unittest.TestCase):
         engine = run(StepEngine(gate=self.gate), samples)
         self.assertLess(abs(engine.steps_ai - true_steps) / true_steps, 0.15)
         self.assertLess(abs(engine.steps_algorithm - true_steps) / true_steps, 0.20)
+        # Đi bộ thật ~114 bước/phút: không bước nào được tính kcal theo hệ số chạy.
+        self.assertEqual(engine.running_steps_ai, 0)
+        self.assertEqual(engine.running_steps_algorithm, 0)
 
     def test_real_arm_movement_without_steps_is_rejected_by_ai(self):
         samples, true_steps = load_excerpt("oxwalk_P11_no_steps_60s.csv.gz")

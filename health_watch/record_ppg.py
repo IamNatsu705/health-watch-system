@@ -16,7 +16,8 @@ import sys
 import time
 from contextlib import ExitStack
 
-from config import I2C_BUS, MAX30102_ADDRESS, SAMPLE_INTERVAL_S
+from config import (I2C_BUS, MAX30102_ADDRESS, SAMPLE_INTERVAL_S,
+                    PULSE_CONTACT_THRESHOLD, PULSE_MEASUREMENT_S)
 from ppg_log import OK_STATUSES, PpgCsvLogger
 from sensors.max30102 import MAX30102
 
@@ -49,7 +50,8 @@ def run() -> None:
     pulse = None
     if ENABLE_PULSE_ANALYSIS:
         from processing.pulse import PulseMonitor
-        pulse = PulseMonitor(MAX30102.SAMPLES_PER_SECOND)
+        pulse = PulseMonitor(MAX30102.SAMPLES_PER_SECOND, contact_threshold=PULSE_CONTACT_THRESHOLD,
+                             measurement_s=PULSE_MEASUREMENT_S)
 
     with ExitStack() as resources:
         bus = resources.enter_context(SMBus(I2C_BUS))

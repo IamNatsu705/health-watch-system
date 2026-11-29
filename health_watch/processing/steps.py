@@ -23,7 +23,16 @@ from processing.step_features import window_features
 ALGORITHM_NAME = "peak-bout-v2"
 SAMPLE_RATE_HZ = 100.0
 WINDOW_S = 5.0
-RUNNING_CADENCE_HZ = 2.5  # >=150 bước/phút coi là chạy khi ước tính năng lượng.
+# Ngưỡng nhịp đi → chạy khi ước tính năng lượng: người lớn chuyển từ đi sang chạy ở khoảng 135–140
+# bước/phút (đánh giá trên máy chạy bộ, 2023: PubMed 37336086). Lấy cận trên 140 để bước đi nhanh
+# (~120–135 bước/phút) không bị tính gấp đôi năng lượng.
+RUNNING_CADENCE_HZ = 140 / 60.0
+# Nhịp = số bước / thời gian (trung bình), không phải khoảng của một bước hay trung vị: cảm biến đeo
+# một tay nên khoảng bước trái/phải thường xen kẽ dài–ngắn; trung vị (hoặc khoảng lẻ) rơi vào giá trị
+# ngắn và biến đi nhanh thành "chạy". Trên 39 người OxWalk (chỉ đi bộ, nhịp thật >= 140 ở 0,57% bước),
+# tỉ lệ bước bị tính là chạy: thuật toán từng bước 9,5% → trung bình 4 khoảng (2 sải chân) 1,1%;
+# AI trung vị cửa sổ 1,8% → trung bình cửa sổ 0,2%.
+CADENCE_INTERVALS = 4
 
 BANDPASS_LOW_HZ = 0.5
 BANDPASS_HIGH_HZ = 3.0
@@ -110,15 +119,23 @@ class BoutCounter:
         self._buffer = []
         self._in_bout = False
         self._last = None
+        # Nhịp báo ra = trung bình các khoảng gần nhất (xem CADENCE_INTERVALS), không phải khoảng của
+        # riêng một bước: khoảng từng bước dao động 10–20% nên bước đi nhanh lẻ tẻ bị tính là chạy.
+        self._intervals = deque(maxlen=CADENCE_INTERVALS)
+
+    def _cadence(self) -> float:
+        span = sum(self._intervals)
+        return len(self._intervals) / span if span > 0 else 0.0
 
     def add(self, t: float) -> list[tuple[int, float]]:
         committed = []
         if self._last is not None and t - self._last > self.max_gap_s:
             self._buffer = []
             self._in_bout = False
+            self._intervals.clear()
         if self._in_bout:
-            interval = t - self._last
-            committed.append((1, 1.0 / interval if interval > 0 else 0.0))
+            self._intervals.append(t - self._last)
+            committed.append((1, self._cadence()))
         else:
             self._buffer.append(t)
             if len(self._buffer) >= self.required_steps:
@@ -128,7 +145,9 @@ class BoutCounter:
                 std = math.sqrt(sum((v - mean) ** 2 for v in intervals) / len(intervals))
                 if (min(intervals) >= self.min_interval_s and max(intervals) <= self.max_gap_s
                         and mean > 0 and std / mean <= self.max_cv):
-                    committed.append((len(recent), 1.0 / mean))
+                    self._intervals.clear()
+                    self._intervals.extend(intervals)
+                    committed.append((len(recent), self._cadence()))
                     self._in_bout = True
                     self._buffer = []
                 else:
@@ -280,11 +299,9 @@ class StepEngine:
         probability = self.gate.predict_proba(x)
         walking = probability >= self.gate.threshold
         cadence = None
-        if len(candidates) >= 2:
-            intervals = sorted(b - a for a, b in zip(candidates, candidates[1:]))
-            middle = intervals[len(intervals) // 2] if len(intervals) % 2 else (
-                intervals[len(intervals) // 2 - 1] + intervals[len(intervals) // 2]) / 2
-            cadence = self.sample_rate_hz / middle if middle > 0 else None
+        if len(candidates) >= 2 and candidates[-1] > candidates[0]:
+            # Số bước / thời gian trong cửa sổ (xem CADENCE_INTERVALS về lý do không dùng trung vị).
+            cadence = (len(candidates) - 1) * self.sample_rate_hz / (candidates[-1] - candidates[0])
         if walking:
             self._add_steps("ai", len(candidates), cadence or 0.0)
         self.walking = walking
