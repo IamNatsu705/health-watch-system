@@ -190,12 +190,20 @@ Màn hình quay 180° theo cách đặt hiện tại; giao diện nền tối v�
 hiển thị nhịp tim ước tính, bước chân, quãng đường, calo ước tính và trạng
 thái cảnh báo. Terminal còn in gia tốc và IR thô để chẩn đoán cảm biến.
 Khi chưa đặt tay, thẻ nhịp tim hiện `Chưa tiếp xúc`. Khi trung bình IR của 1 giây
-đạt 100.000 counts, thẻ hiện `Đang đo...` và đếm ngược 18 giây (1.800 mẫu
-IR mới tại FIFO 100 Hz). PulseMonitor chạy một lần trên cửa sổ này, giữ
-BPM~ hợp lệ đến khi mất tiếp xúc hoặc lỗi cảm biến; kết quả không phải nhịp tim
-liên tục. Nếu không tính được BPM, thu lại một cửa sổ 18 giây mới. Khi nhấc tay,
+đạt 100.000 counts, thẻ hiện `Đang đo...` và đếm ngược 10 giây (1.000 mẫu
+IR mới tại FIFO 100 Hz). Có số đầu tiên thì thẻ hiện `Đo liên tục`: mỗi giây
+PulseMonitor tính lại từ 10 giây IR gần nhất (trung vị mọi khoảng giữa hai nhịp),
+màn hình và web hiện trung vị 5 lần tính gần nhất để một nhịp đếm sai không làm
+số nhảy. Nhiễu ngắn (cử động) thì giữ số cũ; nhiễu suốt 10 giây thì bỏ số và đo
+lại (`Tín hiệu chưa rõ`), không hiện số cũ như số mới. Nhấc tay thì xóa kết quả;
 phát hiện mất tiếp xúc bằng trung bình trượt 1 giây nên không tức thời tuyệt đối.
 Có thể thay đổi thời lượng `PULSE_MEASUREMENT_S` trong `config.py`.
+
+Trên 14 đoạn PPG thật thu bằng Pi (ngồi yên, 45–330 giây mỗi đoạn), so với nhịp
+của cả đoạn: lệch trung vị 4 BPM, 17% số giây lệch quá 10 BPM, chỉ 3% lần cập nhật
+nhảy quá 10 BPM so với giây trước. Cách cũ (5 nhịp cuối, đo một lần) lệch quá
+10 BPM ở 28% số lần tính, và đo 10 s hay 18 s cho kết quả khác nhau nhiều
+(ví dụ 130 và 86 BPM trên cùng một lần đặt tay).
 Khi giữ nút SOS, đèn đỏ và còi bật, đèn xanh tắt; thả nút thì bình thường.
 Khi web/app gửi lệnh cảnh báo từ xa, Pi bật đèn đỏ và còi trong 10 giây
 (tối đa 60 giây theo contract), rồi tự tắt. Gạt công tắc trên web/app về
@@ -327,7 +335,7 @@ bỏ. Tần số được chọn theo chế độ:
   (kcal cao hơn tương ứng). Cầu thang/dốc được tính
   như đi bằng, chạy dùng cùng chiều dài bước với đi (quãng đường/kcal khi chạy thấp hơn
   thực tế). Cả hai đều là ước tính, không phải số đo y tế.
-- `BPM~` là kết quả ước tính từ các đỉnh IR của một lần đo, không phải thiết bị y tế. Số IR thô
+- `BPM~` là kết quả ước tính từ các đỉnh IR của 10 giây gần nhất, không phải thiết bị y tế. Số IR thô
   giúp xác nhận MAX30102 đang thu tín hiệu. Chưa tính SpO2 vì cần thuật toán
   và hiệu chuẩn phù hợp; không điền số giả lên màn hình.
 - Phát hiện ngã dựa trên luật ngưỡng (không phải AI): rơi/va chạm, đổi hướng so với

@@ -92,7 +92,7 @@ MAX30102_SAMPLE_RATE = 400
 MAX30102_SAMPLE_AVERAGING = 4
 MAX30102_SAMPLES_PER_SECOND = MAX30102_SAMPLE_RATE // MAX30102_SAMPLE_AVERAGING
 PULSE_CONTACT_THRESHOLD = 100_000  # IR counts, không phải ADC range (nA)
-PULSE_MEASUREMENT_S = 18.0
+PULSE_MEASUREMENT_S = 10.0  # kết quả đầu tiên sau 10 s đặt tay, rồi cập nhật mỗi giây
 
 # TFT gửi từng dải 40 dòng để vòng lặp đọc FIFO giữa các dải, không tăng SPI clock.
 DISPLAY_STRIP_ROWS = 40
